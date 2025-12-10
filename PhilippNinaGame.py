@@ -1,0 +1,1980 @@
+import pygame
+import sys
+import json
+import os
+import random
+import time
+
+pygame.init()
+
+# region Constants
+WINDOW_WIDTH = 1200
+WINDOW_HEIGHT = 700
+
+SIDEBAR_WIDTH = 280  # linke Live-Übersicht
+PLAYFIELD_WIDTH = WINDOW_WIDTH - SIDEBAR_WIDTH
+
+FPS = 60
+
+FONT_NAME = "arial"
+BG_COLOR = (25, 25, 30)
+SIDEBAR_BG = (20, 20, 25)
+ROOM_BG = (40, 40, 50)
+DOOR_COLOR = (200, 200, 200)
+TEXT_COLOR = (240, 240, 240)
+ICON_READY_COLOR = (0, 200, 0)
+ICON_NOT_READY_COLOR = (200, 50, 50)
+ICON_BORDER_HIGHLIGHT = (255, 255, 0)
+
+OBJECT_NEAT_COLOR = (70, 200, 120)
+OBJECT_MESSY_COLOR = (220, 90, 90)
+
+ACTION_BAR_BG = (60, 60, 60)
+ACTION_BAR_FILL = (0, 200, 200)
+
+NINA_COLOR = (255, 140, 200)
+PHILIPP_COLOR = (140, 200, 255)
+
+HEALTH_BAR_BG = (60, 60, 60)
+NINA_BAR_COLOR_1 = (255, 120, 150)  # Überanstrengung
+NINA_BAR_COLOR_2 = (255, 200, 120)  # Langeweile
+PHILIPP_BAR_COLOR_1 = (120, 180, 255)  # Perfektionismus
+PHILIPP_BAR_COLOR_2 = (140, 255, 140)  # Hunger
+
+HEAD_SIZE = (40, 40)
+PLAYER_SIZE = (28, 40)
+
+# Balancing
+BASE_SPEED = 180  # Pixel pro Sekunde
+NINA_ACTION_TIME_NEAT_TO_MESSY = 5.0
+PHILIPP_ACTION_TIME_MESSY_TO_NEAT = 4.0
+
+# Balken-Maxima
+BAR_MAX = 100.0
+BAR_INCREASE_PER_ACTION = 8.0  # für Überanstrengung/Perfektionismus
+BAR_INCREASE_PER_SEC_NINA_BORED = 2.0
+BAR_INCREASE_PER_SEC_PHIL_HUNGRY = 2.0
+
+SCOREBOARD_FILE = "scoreboard.json"
+
+# Sonderaktionen Guitar-Hero-Style
+SPECIAL_REQUIRED_STREAK = 10
+SPECIAL_MIN_INTERVAL = 0.4
+SPECIAL_MAX_INTERVAL = 1.1
+
+# Speedup Häufigkeit
+SPEEDUP_DURATION = 5.0          # Sekunden doppelter Speed
+SPEEDUP_MIN_INTERVAL = 5.0      # Basis-Minimum für Spawn (Sekunden)
+SPEEDUP_MAX_INTERVAL = 50.0     # Basis-Maximum für Spawn (Sekunden)
+SPEEDUP_FREQUENCY = 1.0         # Faktor für Häufigkeit (1.0 = Standard, >1 = öfter, <1 = seltener)
+
+
+# Game States
+STATE_MENU = "menu"
+STATE_INSTRUCTIONS = "instructions"
+STATE_SCOREBOARD = "scoreboard"
+STATE_PLAYING = "playing"
+STATE_GAME_OVER = "game_over"
+STATE_SETTINGS = "settings"
+
+DIFFICULTY_SETTINGS = {
+    "Leichte Unordnung": 0.30,   # 30% der interaktiven Objekte unordentlich
+    "Großes Durcheinander": 0.55,
+    "Totales Chaos": 0.85,
+}
+
+OBJECT_SYMBOLS = {
+    # Küche
+    "Kochfeld": "🍳",
+    "Küchenschrank": "🍽",
+    "Küchentisch": "🍽",
+    "Spülbecken": "🧼",
+
+    # Flur
+    "Schuhregal": "👟",
+    "Garderobe": "🧥",
+    "Ablage": "📦",
+
+    # Arbeitszimmer
+    "Schreibtisch": "💻",
+    "Regale": "📚",
+    "Papierstapel": "📄",
+
+    # Schlafzimmer
+    "Bett": "🛏",
+    "Schrank": "👗",
+    "Klamotten auf Sessel": "🧺",
+    "Nachttisch": "📱",
+
+    # Bad
+    "Klamotten auf Mülleimer": "🧦",
+    "Badschrank": "🧴",
+    "Dusche": "🚿",
+    "Waschbecken": "🚰",
+
+    # Wohnzimmer
+    "Couch": "🛋",
+    "Wohnzimmertisch": "☕",
+    "Wohnzimmerregale": "📚",
+    "TV-Bank": "📺",
+
+    # Sportzimmer
+    "Hantelbank": "🏋️",
+    "Yoga-Matten": "🧘",
+    "Sportregal": "🎒",
+    "Boxsack": "🥊",
+}
+
+
+SETTINGS_DEFINITIONS = [
+    # name, label, min, max, step, is_int
+    ("BASE_SPEED", "Spieler-Geschwindigkeit", 60, 600, 20, True),
+    ("NINA_ACTION_TIME_NEAT_TO_MESSY", "Nina Aktionsdauer (s)", 1.0, 10.0, 0.5, False),
+    ("PHILIPP_ACTION_TIME_MESSY_TO_NEAT", "Philipp Aktionsdauer (s)", 1.0, 10.0, 0.5, False),
+    ("BAR_INCREASE_PER_ACTION", "Balken + pro Aktion", 1.0, 20.0, 1.0, False),
+    ("BAR_INCREASE_PER_SEC_NINA_BORED", "Nina Langeweile pro Sekunde", 0.5, 10.0, 0.5, False),
+    ("BAR_INCREASE_PER_SEC_PHIL_HUNGRY", "Philipp Hunger pro Sekunde", 0.5, 10.0, 0.5, False),
+    ("BAR_MAX", "Balken-Maximum", 20, 200, 10, True),
+    # Wird jetzt als Länge der Pfeilkette benutzt
+    ("SPECIAL_REQUIRED_STREAK", "Länge Pfeil-Kette", 3, 10, 1, True),
+    ("SPEEDUP_FREQUENCY", "Speed-Up Häufigkeit", 0.5, 3.0, 0.1, False),
+]
+
+ASSET_DIR = "assets"
+ICON_SUBDIR = "icons"
+ROOM_BG_SUBDIR = "rooms"
+
+OBJECT_ICON_FILES = {
+    "Kochfeld": "kochfeld.png",
+    "Küchenschrank": "kuechenschrank.png",
+    "Küchentisch": "kuechentisch.png",
+    "Spülbecken": "spuelbecken.png",
+
+    "Schuhregal": "schuhregal.png",
+    "Garderobe": "garderobe.png",
+    "Ablage": "ablage.png",
+
+    "Schreibtisch": "schreibtisch.png",
+    "Regale": "regale.png",
+    "Papierstapel": "papierstapel.png",
+
+    "Bett": "bett.png",
+    "Schrank": "schrank.png",
+    "Klamotten auf Sessel": "klamotten_sessel.png",
+    "Nachttisch": "nachttisch.png",
+
+    "Klamotten auf Mülleimer": "klamotten_muelleimer.png",
+    "Badschrank": "badschrank.png",
+    "Dusche": "dusche.png",
+    "Waschbecken": "waschbecken.png",
+
+    "Couch": "couch.png",
+    "Wohnzimmertisch": "wohnzimmertisch.png",
+    "Wohnzimmerregale": "wohnzimmerregale.png",
+    "TV-Bank": "tvbank.png",
+
+    "Hantelbank": "hantelbank.png",
+    "Yoga-Matten": "yogamatten.png",
+    "Sportregal": "sportregal.png",
+    "Boxsack": "boxsack.png",
+}
+
+ROOM_BACKGROUND_FILES = {
+    "Küche": "kueche_bg.png",
+    "Flur": "flur_bg.png",
+    "Arbeitszimmer": "arbeitszimmer_bg.png",
+    "Sportzimmer": "sportzimmer_bg.png",
+    "Schlafzimmer": "schlafzimmer_bg.png",
+    "Wohnzimmer": "wohnzimmer_bg.png",
+    "Bad": "bad_bg.png",
+}
+
+OBJECT_ICON_SURFACES = {}
+ROOM_BACKGROUND_SURFACES = {}
+# endregion
+
+# region Helpers
+def load_scoreboard():
+    if not os.path.exists(SCOREBOARD_FILE):
+        return []
+    try:
+        with open(SCOREBOARD_FILE, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return []
+
+
+def save_scoreboard(scores):
+    try:
+        with open(SCOREBOARD_FILE, "w", encoding="utf-8") as f:
+            json.dump(scores, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+
+def draw_text(surface, text, size, color, x, y, align="topleft"):
+    font = pygame.font.SysFont(FONT_NAME, size)
+    txt_surf = font.render(text, True, color)
+    rect = txt_surf.get_rect()
+    setattr(rect, align, (x, y))
+    surface.blit(txt_surf, rect)
+# endregion
+
+
+class SpeedUpPickup:
+    def __init__(self, rect):
+        self.rect = pygame.Rect(rect)
+
+    def draw(self, surface):
+        # Auffälliger Kreis mit Blitz-Symbol
+        center = self.rect.center
+        radius = min(self.rect.width, self.rect.height) // 2
+        pygame.draw.circle(surface, (255, 215, 0), center, radius)
+        pygame.draw.circle(surface, (255, 255, 255), center, radius, 2)
+
+        # Blitz / Pfeil
+        font = pygame.font.SysFont(FONT_NAME, 20, bold=True)
+        txt_surf = font.render("⚡", True, (0, 0, 0))
+        txt_rect = txt_surf.get_rect(center=center)
+        surface.blit(txt_surf, txt_rect)
+
+
+class InteractiveObject:
+    def __init__(self, room, name, rect, initial_neat=True):
+        self.room = room
+        self.name = name
+        self.rect = pygame.Rect(rect)
+        self.is_neat = initial_neat
+        self.icon_radius = 10
+        # Icon-Position oben mittig auf Objekt
+        self.icon_pos = (self.rect.centerx, self.rect.top - 12)
+        # Für Zustandswechsel andere Darstellung
+        self.detail_offset = random.randint(-3, 3)
+        # Symbol (Icon) auf dem Objekt
+        self.symbol = OBJECT_SYMBOLS.get(name, "?")
+
+    def draw(self, surface):
+        # Hintergrund des Objekts
+        color = OBJECT_NEAT_COLOR if self.is_neat else OBJECT_MESSY_COLOR
+        pygame.draw.rect(surface, color, self.rect, border_radius=5)
+
+        # Rahmen
+        inner = self.rect.inflate(-4, -4)
+        pygame.draw.rect(surface, (color[0] - 20, color[1] - 20, color[2] - 20), inner, 2, border_radius=5)
+
+        # Optional: Icon-Bild zentriert im Rechteck
+        icon_surf = OBJECT_ICON_SURFACES.get(self.name)
+        if icon_surf is not None:
+            max_w = self.rect.width - 8
+            max_h = self.rect.height - 8
+            iw, ih = icon_surf.get_size()
+            scale = min(max_w / iw, max_h / ih, 1.5)
+            new_size = (int(iw * scale), int(ih * scale))
+            icon_scaled = pygame.transform.smoothscale(icon_surf, new_size)
+            icon_rect = icon_scaled.get_rect(center=self.rect.center)
+            surface.blit(icon_scaled, icon_rect)
+
+        # Zustandssymbol (rot/grün) über dem Objekt
+        color_icon = (0, 220, 0) if self.is_neat else (220, 40, 40)
+        pygame.draw.circle(surface, color_icon, self.icon_pos, self.icon_radius)
+
+    def draw_icon_highlight(self, surface):
+        # Leuchtender Rand
+        pygame.draw.circle(surface, ICON_BORDER_HIGHLIGHT, self.icon_pos, self.icon_radius + 4, 2)
+
+
+class SpecialActionPattern:
+    """
+    Sonderaktions-Mini-Spiel:
+    Eine feste Sequenz aus Pfeilen (up/right/down/left), die in der richtigen
+    Reihenfolge eingegeben werden muss.
+    - sequence: Liste von Strings wie 'up', 'down', ...
+    - current_index: Wie viele Pfeile bereits korrekt eingegeben wurden.
+    """
+    def __init__(self, length=None):
+        if length is None:
+            length = SPECIAL_REQUIRED_STREAK
+        self.sequence = self.generate_sequence(length)
+        self.current_index = 0
+        self.active = True
+        self.finished_successfully = False
+
+    def generate_sequence(self, length):
+        dirs = ["up", "right", "down", "left"]
+        return [random.choice(dirs) for _ in range(length)]
+
+    def reset(self):
+        self.current_index = 0
+
+    def handle_input(self, direction):
+        """
+        direction: 'up', 'down', 'left', 'right' (oder None)
+        Rückgabe True, wenn die komplette Sequenz erfolgreich abgeschlossen wurde.
+        """
+        if not self.active or self.finished_successfully or direction is None:
+            return False
+
+        expected = self.sequence[self.current_index]
+        if direction == expected:
+            self.current_index += 1
+            if self.current_index >= len(self.sequence):
+                self.finished_successfully = True
+                self.active = False
+                return True
+        else:
+            # Fehler -> wieder von vorne
+            self.reset()
+        return False
+
+    def draw(self, surface, center_x, y):
+        if not self.active:
+            return
+
+        box_size = 32
+        spacing = 8
+        total_width = len(self.sequence) * box_size + (len(self.sequence) - 1) * spacing
+        x_start = center_x - total_width // 2
+
+        for i, direction in enumerate(self.sequence):
+            rect = pygame.Rect(x_start + i * (box_size + spacing), y, box_size, box_size)
+
+            if i < self.current_index:
+                bg = (0, 180, 0)      # schon korrekt
+            elif i == self.current_index:
+                bg = (80, 80, 120)    # aktueller Schritt
+            else:
+                bg = (50, 50, 60)
+
+            pygame.draw.rect(surface, bg, rect, border_radius=6)
+            pygame.draw.rect(surface, (230, 230, 230), rect, 2, border_radius=6)
+
+            arrow_char = {"up": "↑", "down": "↓", "left": "←", "right": "→"}[direction]
+            draw_text(surface, arrow_char, 22, (255, 255, 255), rect.centerx, rect.centery, "center")
+
+
+class Player:
+    def __init__(self, name, x, y, color, key_scheme, is_nina=True):
+        self.name = name
+        self.rect = pygame.Rect(0, 0, PLAYER_SIZE[0], PLAYER_SIZE[1])
+        self.rect.center = (x, y)
+        self.color = color
+        self.is_nina = is_nina
+
+        self.key_scheme = key_scheme
+        self.speed = BASE_SPEED
+
+        # Kopf-Bereich für späteres Bild
+        self.head_rect = pygame.Rect(0, 0, HEAD_SIZE[0], HEAD_SIZE[1])
+
+        # Aktionszustände
+        self.current_action_obj = None
+        self.current_action_time = 0.0
+        self.current_action_duration = 0.0
+
+        # Sprechblasen
+        self.current_phrase = ""
+        self.phrase_timer = 0.0
+        self.phrases = [
+            "Das musste jetzt sein.",
+            "So läuft das hier!",
+            "Oh je...",
+            "Alles unter Kontrolle!",
+        ]
+
+        # Balken
+        if self.is_nina:
+            self.bar1_name = "Überanstrengung"
+            self.bar2_name = "Langeweile"
+        else:
+            self.bar1_name = "Perfektionismus"
+            self.bar2_name = "Hunger"
+
+        self.bar1_value = 0.0
+        self.bar2_value = 0.0
+
+        # Merken, ob der Vollzustand schon angesagt wurde
+        self.bar1_full_announced = False
+        self.bar2_full_announced = False
+
+        # Feste Sätze, wenn ein Balken voll wird
+        if self.is_nina:
+            self.bar1_full_sentence = "Boah, ich bin völlig fertig!"
+            self.bar2_full_sentence = "Mir ist soooo langweilig..."
+        else:
+            self.bar1_full_sentence = "Das ist immer noch nicht perfekt!"
+            self.bar2_full_sentence = "Ich brauch dringend was zu essen!"
+
+        self.bar1_value = 0.0
+        self.bar2_value = 0.0
+
+        # Special Action
+        self.special_active = False
+        self.special_pattern = None
+        self.special_type = None  # "chillen", "instagram", "programmieren", "essen"
+
+        # Zähler für Score
+        self.objects_changed_count = 0
+
+        # Speed-Up Status
+        self.speed_boost_remaining = 0.0
+        self.speed_boost_total = 0.0
+
+        # Spezielle Sätze pro Sonderaktion
+        self.special_phrases = {
+            "chillen": [
+                "Ah, endlich entspannen.",
+                "Couch-Zeit!",
+                "Kurz durchatmen.",
+            ],
+            "instagram": [
+                "Nur kurz Insta checken...",
+                "Scroll, scroll, scroll...",
+                "Oops, die Zeit vergeht.",
+            ],
+            "programmieren": [
+                "Erst mal ein Bug fixen.",
+                "Kurz den Code hübsch machen.",
+                "Ich liebe sauberen Code.",
+            ],
+            "essen": [
+                "Snack-Pause!",
+                "Oh, das riecht gut.",
+                "Erst mal Energie tanken.",
+            ],
+        }
+
+
+    def start_special_action(self, special_type):
+        self.special_active = True
+        self.special_type = special_type
+        self.special_pattern = SpecialActionPattern()
+
+    def cancel_special_action(self):
+        self.special_active = False
+        self.special_type = None
+        self.special_pattern = None
+
+    def update_special_action(self, dt, is_action_pressed):
+        if not self.special_active or self.special_pattern is None:
+            return False
+        self.special_pattern.update(dt, is_action_pressed)
+        if self.special_pattern.finished_successfully:
+            # Erfolg
+            self.special_active = False
+            return True
+        return False
+
+    def trigger_phrase(self):
+        if not self.phrases:
+            return
+        self.current_phrase = random.choice(self.phrases)
+        self.phrase_timer = 2.5
+
+    def trigger_special_phrase(self, special_type):
+        phrases = self.special_phrases.get(special_type)
+        if not phrases:
+            return
+        self.current_phrase = random.choice(phrases)
+        self.phrase_timer = 2.5
+
+    def update(self, dt, keys, walls):
+        # Kopfposition updaten
+        self.head_rect.midbottom = self.rect.midtop
+
+        # Sprechblasen
+        if self.phrase_timer > 0:
+            self.phrase_timer -= dt
+            if self.phrase_timer < 0:
+                self.phrase_timer = 0
+                self.current_phrase = ""
+
+        # Speed-Up Timer
+        self.update_speed_boost(dt)
+
+        if self.special_active:
+            # während Sonderaktion keine Bewegung
+            return
+
+        vx = vy = 0
+        if keys[self.key_scheme["up"]]:
+            vy -= 1
+        if keys[self.key_scheme["down"]]:
+            vy += 1
+        if keys[self.key_scheme["left"]]:
+            vx -= 1
+        if keys[self.key_scheme["right"]]:
+            vx += 1
+
+        # Normalisieren für diagonale Bewegung
+        length = (vx ** 2 + vy ** 2) ** 0.5
+        if length > 0:
+            vx /= length
+            vy /= length
+
+        # Speed modifiers
+        current_speed = self.speed
+
+        # Speed-Up aktiv?
+        if self.speed_boost_remaining > 0:
+            current_speed *= 2.0
+
+        # Malus durch volle Balken
+        if self.is_nina and self.bar1_value >= BAR_MAX:
+            # Überanstrengung -> 20% Speed
+            current_speed *= 0.2
+        if (not self.is_nina) and self.bar2_value >= BAR_MAX:
+            # Hunger -> 20% Speed
+            current_speed *= 0.2
+
+        dx = vx * current_speed * dt
+        dy = vy * current_speed * dt
+
+        # Kollision X
+        self.rect.x += int(dx)
+        for wall in walls:
+            if self.rect.colliderect(wall):
+                if dx > 0:
+                    self.rect.right = wall.left
+                elif dx < 0:
+                    self.rect.left = wall.right
+        # Kollision Y
+        self.rect.y += int(dy)
+        for wall in walls:
+            if self.rect.colliderect(wall):
+                if dy > 0:
+                    self.rect.bottom = wall.top
+                elif dy < 0:
+                    self.rect.top = wall.bottom
+
+    def draw(self, surface):
+        # Körper
+        pygame.draw.rect(surface, self.color, self.rect, border_radius=8)
+        # Kopf (für Bilderswap)
+        pygame.draw.rect(surface, (230, 230, 230), self.head_rect, border_radius=6)
+        pygame.draw.rect(surface, (150, 150, 150), self.head_rect, 2, border_radius=6)
+
+        # Name
+        draw_text(surface, self.name, 14, TEXT_COLOR, self.rect.centerx, self.rect.bottom + 2, "midtop")
+
+        # Sprechblase
+        if self.current_phrase:
+            font = pygame.font.SysFont(FONT_NAME, 16)
+            phrase_surf = font.render(self.current_phrase, True, TEXT_COLOR)
+            pad = 6
+            bubble_rect = phrase_surf.get_rect()
+            bubble_rect.midbottom = (self.rect.centerx, self.rect.top - 6)
+            bubble_rect.inflate_ip(pad * 2, pad * 2)
+            pygame.draw.rect(surface, (0, 0, 0, 128), bubble_rect, border_radius=6)
+            pygame.draw.rect(surface, (200, 200, 200), bubble_rect, 1, border_radius=6)
+            surface.blit(phrase_surf, phrase_surf.get_rect(center=bubble_rect.center))
+
+    def start_object_action(self, obj):
+        self.current_action_obj = obj
+        self.current_action_time = 0.0
+
+        # Basisdauer
+        if self.is_nina:
+            base = NINA_ACTION_TIME_NEAT_TO_MESSY
+            # Verdoppeln, wenn Langeweile voll
+            if self.bar2_value >= BAR_MAX:
+                base *= 2.0
+        else:
+            base = PHILIPP_ACTION_TIME_MESSY_TO_NEAT
+            # Verdoppeln, wenn Perfektionismus voll
+            if self.bar1_value >= BAR_MAX:
+                base *= 2.0
+        self.current_action_duration = base
+
+    def cancel_object_action(self):
+        self.current_action_obj = None
+        self.current_action_time = 0.0
+        self.current_action_duration = 0.0
+
+    def update_object_action(self, dt):
+        if not self.current_action_obj:
+            return False
+        self.current_action_time += dt
+        if self.current_action_time >= self.current_action_duration:
+            # Aktion abgeschlossen
+            self.current_action_obj.is_neat = not self.current_action_obj.is_neat
+            self.objects_changed_count += 1
+
+            # Balken erhöhen (Überanstrengung/Perfektionismus)
+            prev_bar1 = self.bar1_value
+            self.bar1_value = min(BAR_MAX, self.bar1_value + BAR_INCREASE_PER_ACTION)
+            if prev_bar1 < BAR_MAX <= self.bar1_value:
+                self.on_bar_full(1)
+
+            self.trigger_phrase()
+            self.cancel_object_action()
+            return True
+
+        return False
+
+    def draw_action_bar(self, surface):
+        if self.current_action_obj is None or self.current_action_duration <= 0:
+            return
+        ratio = self.current_action_time / self.current_action_duration
+        ratio = max(0.0, min(1.0, ratio))
+
+        w = 120
+        h = 10
+        rect = pygame.Rect(0, 0, w, h)
+        rect.midbottom = (self.rect.centerx, self.rect.top - 4)
+
+        pygame.draw.rect(surface, ACTION_BAR_BG, rect, border_radius=4)
+        inner = rect.inflate(-2, -2)
+        fill_width = int(inner.width * ratio)
+        fill_rect = pygame.Rect(inner.left, inner.top, fill_width, inner.height)
+        pygame.draw.rect(surface, ACTION_BAR_FILL, fill_rect, border_radius=4)
+
+    def draw_speed_boost_bar(self, surface):
+        if self.speed_boost_remaining <= 0 or self.speed_boost_total <= 0:
+            return
+
+        ratio = self.speed_boost_remaining / self.speed_boost_total
+        ratio = max(0.0, min(1.0, ratio))
+
+        w = 120
+        h = 6
+        rect = pygame.Rect(0, 0, w, h)
+        # etwas über dem Aktionsbalken
+        rect.midbottom = (self.rect.centerx, self.rect.top - 14)
+
+        pygame.draw.rect(surface, (30, 30, 30), rect, border_radius=4)
+        inner = rect.inflate(-2, -2)
+        fill_width = int(inner.width * ratio)
+        fill_rect = pygame.Rect(inner.left, inner.top, fill_width, inner.height)
+        pygame.draw.rect(surface, (255, 215, 0), fill_rect, border_radius=4)  # Gold/Speed-Farbe
+
+
+    def process_special_input(self, direction):
+        """
+        direction: 'up', 'down', 'left', 'right'
+        True zurück, wenn die komplette Sequenz erfolgreich abgeschlossen wurde.
+        """
+        if not self.special_active or self.special_pattern is None:
+            return False
+        return self.special_pattern.handle_input(direction)
+
+    def on_bar_full(self, index):
+        """Wird aufgerufen, wenn ein Balken von < max auf >= max springt."""
+        if index == 1:
+            if not self.bar1_full_announced:
+                self.current_phrase = self.bar1_full_sentence
+                self.phrase_timer = 2.5
+                self.bar1_full_announced = True
+        elif index == 2:
+            if not self.bar2_full_announced:
+                self.current_phrase = self.bar2_full_sentence
+                self.phrase_timer = 2.5
+                self.bar2_full_announced = True
+
+    def apply_speed_boost(self, duration):
+        self.speed_boost_total = duration
+        self.speed_boost_remaining = duration
+
+    def update_speed_boost(self, dt):
+        if self.speed_boost_remaining > 0:
+            self.speed_boost_remaining -= dt
+            if self.speed_boost_remaining < 0:
+                self.speed_boost_remaining = 0.0
+
+
+class Game:
+    def __init__(self):
+        # Dynamische Auflösung: aktueller Monitor (4K, FullHD, 720p etc.)
+        info = pygame.display.Info()
+        global WINDOW_WIDTH, WINDOW_HEIGHT, PLAYFIELD_WIDTH
+        WINDOW_WIDTH, WINDOW_HEIGHT = info.current_w * 0.9, info.current_h * 0.9
+        PLAYFIELD_WIDTH = WINDOW_WIDTH - SIDEBAR_WIDTH
+
+        self.screen = pygame.display.set_mode((WINDOW_WIDTH, WINDOW_HEIGHT))
+        pygame.display.set_caption("Alltag von Philipp & Nina")
+        self.clock = pygame.time.Clock()
+
+        # Assets laden (Icons, Raumhintergründe)
+        self.load_icon_images()
+        self.load_room_backgrounds()
+
+        self.game_state = STATE_MENU
+
+        # Menu
+        self.menu_selected_difficulty = "Leichte Unordnung"
+        self.input_nina = ""
+        self.input_philipp = ""
+        self.active_input = None  # "nina" oder "phil"
+        self.menu_buttons = []
+
+        # Scoreboard & Instruction
+        self.scoreboard_data = load_scoreboard()
+
+        # Spielobjekte
+        self.rooms = {}
+        self.walls = []
+        self.interactive_objects = []
+
+        # Speed-Ups
+        self.speedups = []
+        self.next_speedup_spawn_time = None
+
+
+        self.player_nina = None
+        self.player_philipp = None
+
+        self.start_time = None
+        self.end_time = None
+
+        # Balken-Zeitverlauf
+        self.last_time_update = time.time()
+
+        # Erzeuge UI Buttons im Menü
+        self.create_menu_buttons()
+
+    # -----------------
+    # Menü / Buttons
+    # -----------------
+    def create_menu_buttons(self):
+        # Einfach feste Positionen
+        btn_w = 260
+        btn_h = 40
+        cx = WINDOW_WIDTH // 2 + 80
+        start_y = 260
+        gap = 50
+
+        buttons = []
+        diff_names = list(DIFFICULTY_SETTINGS.keys())
+        for i, diff in enumerate(diff_names):
+            rect = pygame.Rect(0, 0, btn_w, btn_h)
+            rect.centerx = cx
+            rect.top = start_y + i * gap
+            buttons.append(("difficulty", diff, rect))
+
+        # Scoreboard-Button
+        rect_score = pygame.Rect(0, 0, btn_w, btn_h)
+        rect_score.centerx = cx
+        rect_score.top = start_y + gap * len(diff_names) + 20
+        buttons.append(("scoreboard", "Scoreboard", rect_score))
+
+        # Anleitung-Button
+        rect_instr = pygame.Rect(0, 0, btn_w, btn_h)
+        rect_instr.centerx = cx
+        rect_instr.top = rect_score.bottom + 10
+        buttons.append(("instructions", "Anleitung", rect_instr))
+
+        # Game-Settings-Button
+        rect_settings = pygame.Rect(0, 0, btn_w, btn_h)
+        rect_settings.centerx = cx
+        rect_settings.top = rect_instr.bottom + 10
+        buttons.append(("settings", "Game-Settings", rect_settings))
+
+        # Start-Button
+        rect_start = pygame.Rect(0, 0, btn_w, btn_h)
+        rect_start.centerx = cx
+        rect_start.top = rect_settings.bottom + 20
+        buttons.append(("start", "Spiel starten", rect_start))
+
+
+        self.menu_buttons = buttons
+
+    # -----------------
+    # Spielfeld / Wohnung
+    # -----------------
+    def setup_apartment(self, difficulty_name):
+        self.rooms = {}
+        self.walls = []
+        self.interactive_objects = []
+
+        # Fläche für Wohnung (rechts neben Sidebar)
+        margin_x = 20
+        margin_y_top = 120   # mehr Platz für Namen/Balken oben
+        margin_y_bottom = 40
+
+        x0 = SIDEBAR_WIDTH + margin_x
+        y0 = margin_y_top
+        w = PLAYFIELD_WIDTH - 2 * margin_x
+        h = WINDOW_HEIGHT - margin_y_top - margin_y_bottom
+
+        # 3x3 Raster (mittlere Spalte = Flur)
+        col_width = w // 3
+        row_height = h // 3
+
+        def room_rect(col, row):
+            # keine Innenabstände -> Zimmer liegen direkt Wand an Wand
+            return pygame.Rect(
+                x0 + col * col_width,
+                y0 + row * row_height,
+                col_width,
+                row_height,
+            )
+
+
+        # Räume definieren
+        self.rooms["Arbeitszimmer"] = room_rect(0, 0)
+        self.rooms["Flur"] = room_rect(1, 0).union(room_rect(1, 1)).union(room_rect(1, 2))
+        self.rooms["Sportzimmer"] = room_rect(2, 0)
+        self.rooms["Küche"] = room_rect(0, 1)
+        self.rooms["Wohnzimmer"] = room_rect(2, 1)
+        self.rooms["Schlafzimmer"] = room_rect(0, 2)
+        self.rooms["Bad"] = room_rect(2, 2)
+
+        # Wände: alles außerhalb der Räume
+        # Wir bauen Wände entlang der Zimmergrenzen, aber lassen Türöffnungen zum Flur
+        self.create_walls()
+
+        # Interaktive Objekte pro Zimmer
+        self.create_objects()
+
+        # Anfangszustand gemäß Schwierigkeit
+        ratio_messy = DIFFICULTY_SETTINGS.get(difficulty_name, 0.3)
+        self.apply_initial_messy(ratio_messy)
+
+        # Spielerpositionen
+        flur = self.rooms["Flur"]
+        nina_name = self.input_nina if self.input_nina.strip() else "Nina"
+        phil_name = self.input_philipp if self.input_philipp.strip() else "Philipp"
+
+        self.player_nina = Player(
+            nina_name,
+            flur.centerx - 60,
+            flur.centery,
+            NINA_COLOR,
+            {
+                "up": pygame.K_w,
+                "down": pygame.K_s,
+                "left": pygame.K_a,
+                "right": pygame.K_d,
+                "action": pygame.K_SPACE,
+            },
+            is_nina=True,
+        )
+        self.player_philipp = Player(
+            phil_name,
+            flur.centerx + 60,
+            flur.centery,
+            PHILIPP_COLOR,
+            {
+                "up": pygame.K_UP,
+                "down": pygame.K_DOWN,
+                "left": pygame.K_LEFT,
+                "right": pygame.K_RIGHT,
+                "action": pygame.K_RETURN,
+            },
+            is_nina=False,
+        )
+
+        self.start_time = time.time()
+        self.end_time = None
+
+        # Balken-Zeit
+        self.last_time_update = time.time()
+
+        # Speed-Ups zurücksetzen und ersten Spawn planen
+        self.speedups = []
+        self.schedule_next_speedup()
+
+
+    def create_walls(self):
+        self.walls = []
+        thickness = 8
+        door_width = 70
+        flur = self.rooms["Flur"]
+
+        # Außenwand um die gesamte Wohnung
+        min_x = min(r.left for r in self.rooms.values())
+        max_x = max(r.right for r in self.rooms.values())
+        min_y = min(r.top for r in self.rooms.values())
+        max_y = max(r.bottom for r in self.rooms.values())
+
+        outer = pygame.Rect(min_x - 10, min_y - 10, (max_x - min_x) + 20, (max_y - min_y) + 20)
+        # Oben
+        self.walls.append(pygame.Rect(outer.left, outer.top, outer.width, thickness))
+        # Unten
+        self.walls.append(pygame.Rect(outer.left, outer.bottom - thickness, outer.width, thickness))
+        # Links
+        self.walls.append(pygame.Rect(outer.left, outer.top, thickness, outer.height))
+        # Rechts
+        self.walls.append(pygame.Rect(outer.right - thickness, outer.top, thickness, outer.height))
+
+        # Räume mit Tür zum Flur
+        for name, rect in self.rooms.items():
+            if name == "Flur":
+                continue
+
+            # Bestimme Seite, an der der Flur liegt
+            # Abstand der Mittelpunkte
+            dx = flur.centerx - rect.centerx
+            dy = flur.centery - rect.centery
+
+            door_side = None
+            if abs(dx) > abs(dy):
+                # Flur eher links/rechts
+                if dx > 0:
+                    door_side = "right"   # Flur rechts
+                else:
+                    door_side = "left"    # Flur links
+            else:
+                # Flur eher oben/unten
+                if dy > 0:
+                    door_side = "bottom"  # Flur unten
+                else:
+                    door_side = "top"     # Flur oben
+
+            # Wände mit Lücke an der Türseite
+            if door_side in ("left", "right"):
+                # Oben & Unten komplett
+                self.walls.append(pygame.Rect(rect.left, rect.top, rect.width, thickness))
+                self.walls.append(pygame.Rect(rect.left, rect.bottom - thickness, rect.width, thickness))
+
+                # Linke / rechte Wand mit Tür
+                y_center = rect.centery
+                door_top = int(y_center - door_width / 2)
+                door_bottom = int(y_center + door_width / 2)
+
+                if door_side == "left":
+                    # Linke Wand in zwei Segmente aufteilen
+                    if door_top > rect.top:
+                        self.walls.append(
+                            pygame.Rect(rect.left, rect.top, thickness, door_top - rect.top)
+                        )
+                    if door_bottom < rect.bottom:
+                        self.walls.append(
+                            pygame.Rect(rect.left, door_bottom, thickness, rect.bottom - door_bottom)
+                        )
+                    # Rechte Wand komplett
+                    self.walls.append(
+                        pygame.Rect(rect.right - thickness, rect.top, thickness, rect.height)
+                    )
+                else:  # right
+                    # Rechte Wand in zwei Segmente aufteilen
+                    if door_top > rect.top:
+                        self.walls.append(
+                            pygame.Rect(rect.right - thickness, rect.top, thickness, door_top - rect.top)
+                        )
+                    if door_bottom < rect.bottom:
+                        self.walls.append(
+                            pygame.Rect(rect.right - thickness, door_bottom, thickness, rect.bottom - door_bottom)
+                        )
+                    # Linke Wand komplett
+                    self.walls.append(
+                        pygame.Rect(rect.left, rect.top, thickness, rect.height)
+                    )
+
+            elif door_side in ("top", "bottom"):
+                # Links & Rechts komplett
+                self.walls.append(pygame.Rect(rect.left, rect.top, thickness, rect.height))
+                self.walls.append(pygame.Rect(rect.right - thickness, rect.top, thickness, rect.height))
+
+                # Obere / untere Wand mit Tür
+                x_center = rect.centerx
+                door_left = int(x_center - door_width / 2)
+                door_right = int(x_center + door_width / 2)
+
+                if door_side == "top":
+                    # Obere Wand in zwei Segmente
+                    if door_left > rect.left:
+                        self.walls.append(
+                            pygame.Rect(rect.left, rect.top, door_left - rect.left, thickness)
+                        )
+                    if door_right < rect.right:
+                        self.walls.append(
+                            pygame.Rect(door_right, rect.top, rect.right - door_right, thickness)
+                        )
+                    # Untere Wand komplett
+                    self.walls.append(
+                        pygame.Rect(rect.left, rect.bottom - thickness, rect.width, thickness)
+                    )
+                else:  # bottom
+                    # Untere Wand in zwei Segmente
+                    if door_left > rect.left:
+                        self.walls.append(
+                            pygame.Rect(rect.left, rect.bottom - thickness, door_left - rect.left, thickness)
+                        )
+                    if door_right < rect.right:
+                        self.walls.append(
+                            pygame.Rect(door_right, rect.bottom - thickness, rect.right - door_right, thickness)
+                        )
+                    # Obere Wand komplett
+                    self.walls.append(
+                        pygame.Rect(rect.left, rect.top, rect.width, thickness)
+                    )
+
+    def create_objects(self):
+        def add_obj(room, name, relx, rely, w, h):
+            r = self.rooms[room]
+            base_x = r.left + int(r.width * relx)
+            base_y = r.top + int(r.height * rely) + 30
+            rect = pygame.Rect(base_x, base_y, w, h)
+
+            # Stelle sicher, dass das Objekt im Raum bleibt
+            rect.clamp_ip(r)
+
+            # Überlappungen mit anderen Objekten im selben Raum vermeiden
+            max_iterations = 200
+            step = 10
+            iterations = 0
+            while iterations < max_iterations:
+                overlapping = False
+                for o in self.interactive_objects:
+                    if o.room == room and o.rect.colliderect(rect):
+                        overlapping = True
+                        break
+                if not overlapping:
+                    break
+
+                # Verschiebe nach unten, wenn am Boden dann nach rechts und wieder nach oben
+                rect.y += step
+                if rect.bottom > r.bottom:
+                    rect.y = r.top + 10
+                    rect.x += step
+                if rect.right > r.right:
+                    # Falls gar kein Platz mehr: abbrechen und einfach hier lassen
+                    break
+                iterations += 1
+
+            self.interactive_objects.append(InteractiveObject(room, name, rect, initial_neat=True))
+
+        # Küche
+        add_obj("Küche", "Kochfeld", 0.1, 0.1, 70, 40)
+        add_obj("Küche", "Küchenschrank", 0.6, 0.1, 90, 40)
+        add_obj("Küche", "Küchentisch", 0.3, 0.5, 100, 60)
+        add_obj("Küche", "Spülbecken", 0.15, 0.7, 80, 40)  # extra
+
+        # Flur
+        add_obj("Flur", "Schuhregal", 0.2, 0.1, 80, 40)
+        add_obj("Flur", "Garderobe", 0.6, 0.1, 80, 40)
+        add_obj("Flur", "Ablage", 0.4, 0.6, 80, 40)       # extra
+
+        # Arbeitszimmer
+        add_obj("Arbeitszimmer", "Schreibtisch", 0.1, 0.2, 110, 50)
+        add_obj("Arbeitszimmer", "Regale", 0.6, 0.1, 80, 60)
+        add_obj("Arbeitszimmer", "Papierstapel", 0.3, 0.6, 70, 40)  # extra
+
+        # Schlafzimmer
+        add_obj("Schlafzimmer", "Bett", 0.1, 0.4, 140, 70)
+        add_obj("Schlafzimmer", "Schrank", 0.65, 0.1, 80, 60)
+        add_obj("Schlafzimmer", "Klamotten auf Sessel", 0.4, 0.7, 80, 50)
+        add_obj("Schlafzimmer", "Nachttisch", 0.65, 0.6, 60, 40)  # extra
+
+        # Bad
+        add_obj("Bad", "Klamotten auf Mülleimer", 0.2, 0.1, 70, 40)
+        add_obj("Bad", "Badschrank", 0.6, 0.1, 80, 50)
+        add_obj("Bad", "Dusche", 0.3, 0.5, 100, 70)
+        add_obj("Bad", "Waschbecken", 0.2, 0.7, 80, 40)  # extra
+
+        # Wohnzimmer
+        add_obj("Wohnzimmer", "Couch", 0.1, 0.4, 130, 60)
+        add_obj("Wohnzimmer", "Wohnzimmertisch", 0.4, 0.6, 90, 50)
+        add_obj("Wohnzimmer", "Wohnzimmerregale", 0.65, 0.1, 90, 60)
+        add_obj("Wohnzimmer", "TV-Bank", 0.2, 0.1, 90, 40)  # extra
+
+        # Sportzimmer
+        add_obj("Sportzimmer", "Hantelbank", 0.2, 0.5, 110, 50)
+        add_obj("Sportzimmer", "Yoga-Matten", 0.6, 0.5, 90, 40)
+        add_obj("Sportzimmer", "Sportregal", 0.6, 0.1, 80, 50)
+        add_obj("Sportzimmer", "Boxsack", 0.2, 0.1, 60, 60)  # extra
+
+    def apply_initial_messy(self, ratio):
+        total = len(self.interactive_objects)
+        messy_count = int(total * ratio)
+        idxs = list(range(total))
+        random.shuffle(idxs)
+        messy_idxs = idxs[:messy_count]
+        for i, obj in enumerate(self.interactive_objects):
+            obj.is_neat = not (i in messy_idxs)
+
+    # --------------
+    # Spiel-Loop
+    # --------------
+    def run(self):
+        while True:
+            dt = self.clock.tick(FPS) / 1000.0
+            if self.game_state == STATE_MENU:
+                self.handle_menu_events()
+                self.draw_menu()
+            elif self.game_state == STATE_INSTRUCTIONS:
+                self.handle_instructions_events()
+                self.draw_instructions()
+            elif self.game_state == STATE_SCOREBOARD:
+                self.handle_scoreboard_events()
+                self.draw_scoreboard()
+            elif self.game_state == STATE_SETTINGS:
+                self.handle_settings_events()
+                self.draw_settings()
+            elif self.game_state == STATE_PLAYING:
+                self.handle_playing_events(dt)
+                self.update_playing(dt)
+                self.draw_playing()
+            elif self.game_state == STATE_GAME_OVER:
+                self.handle_game_over_events()
+                self.draw_game_over()
+
+            pygame.display.flip()
+
+    # --------------
+    # Event Helpers
+    # --------------
+    def handle_quit(self, event):
+        if event.type == pygame.QUIT:
+            pygame.quit()
+            sys.exit()
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+            # ESC -> im Spiel zurück ins Menü, sonst beenden
+            if self.game_state in (STATE_MENU, STATE_INSTRUCTIONS, STATE_SCOREBOARD, STATE_GAME_OVER):
+                pygame.quit()
+                sys.exit()
+            elif self.game_state == STATE_PLAYING:
+                # optional: zurück ins Menü
+                self.game_state = STATE_MENU
+
+    # --------------
+    # MENU
+    # --------------
+    def handle_menu_events(self):
+        for event in pygame.event.get():
+            self.handle_quit(event)
+
+            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                mx, my = event.pos
+
+                # Klick auf Eingabefelder?
+                nina_rect = pygame.Rect(80, 220, 260, 38)
+                phil_rect = pygame.Rect(80, 280, 260, 38)
+                if nina_rect.collidepoint(mx, my):
+                    self.active_input = "nina"
+                elif phil_rect.collidepoint(mx, my):
+                    self.active_input = "phil"
+                else:
+                    self.active_input = None
+
+                # Buttons
+                for kind, label, rect in self.menu_buttons:
+                    if rect.collidepoint(mx, my):
+                        if kind == "difficulty":
+                            self.menu_selected_difficulty = label
+                        elif kind == "scoreboard":
+                            self.scoreboard_data = load_scoreboard()
+                            self.game_state = STATE_SCOREBOARD
+                        elif kind == "instructions":
+                            self.game_state = STATE_INSTRUCTIONS
+                        elif kind == "settings":
+                            self.game_state = STATE_SETTINGS
+                        elif kind == "start":
+                            self.setup_apartment(self.menu_selected_difficulty)
+                            self.game_state = STATE_PLAYING
+
+            if event.type == pygame.KEYDOWN:
+                if self.active_input == "nina":
+                    if event.key == pygame.K_BACKSPACE:
+                        self.input_nina = self.input_nina[:-1]
+                    elif event.key == pygame.K_RETURN:
+                        self.active_input = None
+                    else:
+                        if len(self.input_nina) < 12 and event.unicode.isprintable():
+                            self.input_nina += event.unicode
+                elif self.active_input == "phil":
+                    if event.key == pygame.K_BACKSPACE:
+                        self.input_philipp = self.input_philipp[:-1]
+                    elif event.key == pygame.K_RETURN:
+                        self.active_input = None
+                    else:
+                        if len(self.input_philipp) < 12 and event.unicode.isprintable():
+                            self.input_philipp += event.unicode
+
+    def draw_menu(self):
+        self.screen.fill(BG_COLOR)
+
+        # Titel
+        draw_text(self.screen, "Alltag von Philipp & Nina", 38, TEXT_COLOR, WINDOW_WIDTH // 2, 60, "center")
+
+        # Name-Eingaben
+        draw_text(self.screen, "Spielernamen", 26, TEXT_COLOR, 90, 150, "topleft")
+
+        nina_rect = pygame.Rect(80, 220, 260, 38)
+        phil_rect = pygame.Rect(80, 280, 260, 38)
+
+        for rect, label, text, active in [
+            (nina_rect, "Nina", self.input_nina or "Nina", self.active_input == "nina"),
+            (phil_rect, "Philipp", self.input_philipp or "Philipp", self.active_input == "phil"),
+        ]:
+            pygame.draw.rect(self.screen, (40, 40, 50), rect, border_radius=6)
+            pygame.draw.rect(self.screen, (200, 200, 200) if active else (120, 120, 120), rect, 2, border_radius=6)
+            draw_text(self.screen, label, 16, (180, 180, 180), rect.left, rect.top - 20, "topleft")
+            draw_text(self.screen, text, 18, TEXT_COLOR, rect.left + 8, rect.centery, "midleft")
+
+        # Schwierigkeit + Buttons
+        draw_text(self.screen, "Start-Variante", 26, TEXT_COLOR, WINDOW_WIDTH // 2 + 80, 150, "center")
+
+        for kind, label, rect in self.menu_buttons:
+            if kind == "difficulty":
+                # Hervorhebung
+                if label == self.menu_selected_difficulty:
+                    color = (80, 140, 80)
+                    border = (0, 255, 0)
+                else:
+                    color = (50, 50, 60)
+                    border = (150, 150, 150)
+            else:
+                color = (50, 50, 60)
+                border = (150, 150, 150)
+
+            pygame.draw.rect(self.screen, color, rect, border_radius=10)
+            pygame.draw.rect(self.screen, border, rect, 2, border_radius=10)
+            draw_text(self.screen, label, 18, TEXT_COLOR, rect.centerx, rect.centery, "center")
+
+        draw_text(self.screen, "ESC: Spiel beenden", 16, (180, 180, 180), WINDOW_WIDTH - 10, WINDOW_HEIGHT - 10, "bottomright")
+
+    # --------------
+    # INSTRUCTIONS
+    # --------------
+    def handle_instructions_events(self):
+        for event in pygame.event.get():
+            self.handle_quit(event)
+            if event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_BACKSPACE or event.key == pygame.K_ESCAPE or event.key == pygame.K_RETURN:
+                    self.game_state = STATE_MENU
+
+    def draw_instructions(self):
+        self.screen.fill(BG_COLOR)
+        draw_text(self.screen, "Spielanleitung", 36, TEXT_COLOR, WINDOW_WIDTH // 2, 40, "center")
+
+        lines = [
+            "Grundidee:",
+            "- Nina macht die Wohnung unordentlich, Philipp räumt auf.",
+            "- Das Spiel endet, wenn alle Gegenstände ordentlich sind.",
+            "- Philipp 'gewinnt' immer – interessant ist, wie lange Nina das Chaos halten konnte.",
+            "",
+            "Steuerung:",
+            "Nina:",
+            "  - WASD: Bewegung",
+            "  - Leertaste: Aktion (Unordnung stiften oder Sonderaktion starten)",
+            "Philipp:",
+            "  - Pfeiltasten: Bewegung",
+            "  - Enter: Aktion (aufräumen oder Sonderaktion starten)",
+            "",
+            "Interaktive Gegenstände:",
+            "- In jedem Raum stehen Möbel / Objekte mit einem Icon.",
+            "- Wenn du nah genug dran bist und der Gegenstand zu deiner Rolle passt,",
+            "  leuchtet der Rand des Icons.",
+            "- Halte dann deine Aktionstaste gedrückt, um:",
+            "  - als Nina: einen ordentlichen Gegenstand unordentlich zu machen,",
+            "  - als Philipp: einen unordentlichen Gegenstand aufzuräumen.",
+            "- Über dem Charakter siehst du einen Fortschrittsbalken.",
+            "",
+            "Balken (oben im HUD):",
+            "Nina:",
+            "  - Überanstrengung: steigt bei jeder Aktion. Voll -> Nina läuft nur sehr langsam,",
+            "    bis sie im Wohnzimmer auf der Couch 'Chillen' durchführt.",
+            "  - Langeweile: steigt automatisch mit der Zeit. Voll -> Unordnung-Aktionen dauern",
+            "    doppelt so lange, bis Nina im Schlafzimmer am Bett 'Instagram' macht.",
+            "",
+            "Philipp:",
+            "  - Perfektionismus: steigt bei jeder Aufräumaktion. Voll -> Aufräumen dauert",
+            "    doppelt so lange, bis Philipp im Arbeitszimmer am Schreibtisch 'Programmieren' macht.",
+            "  - Hunger: steigt automatisch mit der Zeit. Voll -> Philipp läuft nur sehr langsam,",
+            "    bis er in der Küche am Herd 'Essen' macht.",
+            "",
+            "Sonderaktionen – Pfeilketten-Minispiel:",
+            "- Wenn einer der speziellen Balken voll ist, erscheint ein Extra-Icon",
+            "  an Couch, Bett, Schreibtisch oder Herd.",
+            "- Geh mit der passenden Figur dorthin und drücke deine Aktionstaste,",
+            "  um die Sonderaktion zu starten.",
+            "- Es erscheint eine Reihe von Pfeilen (↑ → ↓ ←).",
+            "- Nina gibt die Pfeile mit WASD ein, Philipp mit den Pfeiltasten.",
+            "- Jeder richtige Schritt färbt den betreffenden Pfeil grün.",
+            "- Bei einem Fehler beginnt die Kette wieder von vorne.",
+            "- Wenn alle Pfeile in der Reihe korrekt waren, ist die Sonderaktion erfolgreich",
+            "  und der zugehörige Balken wird wieder geleert.",
+            "",
+            "Bedienung:",
+            "- ESC im Spiel: zurück ins Hauptmenü.",
+            "- Scoreboard: Übersicht vergangener Runden.",
+            "- Game-Settings: wichtige Spielparameter (z.B. Geschwindigkeit, Dauer) anpassen.",
+            "",
+            "Zurück zum Menü: ESC / Backspace / Enter",
+        ]
+
+        y = 90
+        for line in lines:
+            draw_text(self.screen, line, 20, TEXT_COLOR, 60, y, "topleft")
+            y += 26
+            if y > WINDOW_HEIGHT - 40:
+                break
+
+
+    # --------------
+    # SCOREBOARD
+    # --------------
+    def handle_scoreboard_events(self):
+        for event in pygame.event.get():
+            self.handle_quit(event)
+            if event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_ESCAPE:
+                    pygame.quit()
+                    sys.exit()
+                if event.key in (pygame.K_BACKSPACE, pygame.K_RETURN):
+                    self.game_state = STATE_MENU
+
+
+    def draw_scoreboard(self):
+        self.screen.fill(BG_COLOR)
+        draw_text(self.screen, "Scoreboard", 36, TEXT_COLOR, WINDOW_WIDTH // 2, 40, "center")
+
+        headers = ["Zeit (s)", "Nina-Name", "Nina Unordnung", "Phil-Name", "Phil Aufräumen", "Datum/Zeit"]
+        x_positions = [60, 130, 300, 460, 630, 820]
+
+        # Header
+        for x, h in zip(x_positions, headers):
+            draw_text(self.screen, h, 18, (180, 180, 220), x, 90, "topleft")
+
+        y = 120
+        for entry in reversed(self.scoreboard_data[-10:]):
+            values = [
+                f"{entry.get('duration', 0):.1f}",
+                entry.get("nina_name", ""),
+                str(entry.get("nina_changed", 0)),
+                entry.get("phil_name", ""),
+                str(entry.get("phil_changed", 0)),
+                entry.get("timestamp", ""),
+            ]
+            for x, v in zip(x_positions, values):
+                draw_text(self.screen, v, 18, TEXT_COLOR, x, y, "topleft")
+            y += 26
+            if y > WINDOW_HEIGHT - 40:
+                break
+
+        draw_text(self.screen, "Zurück: ESC / Backspace / Enter", 18, (180, 180, 180), WINDOW_WIDTH - 20, WINDOW_HEIGHT - 10, "bottomright")
+
+    # --------------
+    # PLAYING
+    # --------------
+    def handle_playing_events(self, dt):
+        keys = pygame.key.get_pressed()
+
+        for event in pygame.event.get():
+            self.handle_quit(event)
+            if event.type == pygame.KEYDOWN:
+                # Sonderaktionen-Eingabe (Pfeilketten)
+                self.handle_special_input_key(event.key)
+
+        # Spieler-Update (Bewegung)
+        self.player_nina.update(dt, keys, self.walls)
+        self.player_philipp.update(dt, keys, self.walls)
+
+        # Objektaktionen & Sonderaktionen starten
+        self.handle_object_actions(dt, keys)
+
+        # Balken tick (Langeweile, Hunger)
+        now = time.time()
+        dtt = now - self.last_time_update
+        self.last_time_update = now
+
+        # Nina – Langeweile
+        prev_nina_bar2 = self.player_nina.bar2_value
+        self.player_nina.bar2_value = min(
+            BAR_MAX,
+            self.player_nina.bar2_value + BAR_INCREASE_PER_SEC_NINA_BORED * dtt
+        )
+        if prev_nina_bar2 < BAR_MAX <= self.player_nina.bar2_value:
+            self.player_nina.on_bar_full(2)
+
+        # Philipp – Hunger
+        prev_phil_bar2 = self.player_philipp.bar2_value
+        self.player_philipp.bar2_value = min(
+            BAR_MAX,
+            self.player_philipp.bar2_value + BAR_INCREASE_PER_SEC_PHIL_HUNGRY * dtt
+        )
+        if prev_phil_bar2 < BAR_MAX <= self.player_philipp.bar2_value:
+            self.player_philipp.on_bar_full(2)
+
+
+        # Check Game Over
+        if all(obj.is_neat for obj in self.interactive_objects):
+            self.end_game()
+
+    def handle_object_actions(self, dt, keys):
+        # Distanzen
+        def can_interact(player, obj):
+            # Spielerradius vs Icon
+            px, py = player.rect.center
+            ix, iy = obj.icon_pos
+            dist_sq = (px - ix)**2 + (py - iy)**2
+            return dist_sq < (70 ** 2)
+
+        # Nina
+        nina_action_pressed = keys[self.player_nina.key_scheme["action"]]
+        if not self.player_nina.special_active:
+            if nina_action_pressed:
+                # Wenn sie gerade nicht an einem Objekt arbeitet -> neues suchen
+                if self.player_nina.current_action_obj is None:
+                    candidates = [
+                        obj for obj in self.interactive_objects
+                        if obj.is_neat and can_interact(self.player_nina, obj)
+                    ]
+                    if candidates:
+                        target = min(candidates, key=lambda o: (self.player_nina.rect.centerx - o.icon_pos[0])**2 +
+                                                              (self.player_nina.rect.centery - o.icon_pos[1])**2)
+                        self.player_nina.start_object_action(target)
+                else:
+                    # Fortschritt
+                    completed = self.player_nina.update_object_action(dt)
+                    if completed:
+                        # okay
+                        pass
+            else:
+                # Taste los -> Aktion abbrechen
+                self.player_nina.cancel_object_action()
+
+        # Philipp
+        phil_action_pressed = keys[self.player_philipp.key_scheme["action"]]
+        if not self.player_philipp.special_active:
+            if phil_action_pressed:
+                if self.player_philipp.current_action_obj is None:
+                    candidates = [
+                        obj for obj in self.interactive_objects
+                        if not obj.is_neat and can_interact(self.player_philipp, obj)
+                    ]
+                    if candidates:
+                        target = min(candidates, key=lambda o: (self.player_philipp.rect.centerx - o.icon_pos[0])**2 +
+                                                              (self.player_philipp.rect.centery - o.icon_pos[1])**2)
+                        self.player_philipp.start_object_action(target)
+                else:
+                    completed = self.player_philipp.update_object_action(dt)
+                    if completed:
+                        pass
+            else:
+                self.player_philipp.cancel_object_action()
+
+        # Sonderaktiver Start (wenn Balken voll und an richtiger Stelle)
+        self.handle_special_action_trigger(self.player_nina, nina_action_pressed)
+        self.handle_special_action_trigger(self.player_philipp, phil_action_pressed)
+
+    def handle_special_action_trigger(self, player, action_pressed):
+        if not action_pressed:
+            return
+        if player.special_active:
+            return
+
+        # Prüfen, ob Balken voll und an richtiger Position
+        if player.is_nina:
+            # Überanstrengung -> Chillen auf Couch im Wohnzimmer
+            # Langeweile -> Instagram im Schlafzimmer-Bett
+            if player.bar1_value >= BAR_MAX:
+                couch = self.get_object_by_name("Couch")
+                if couch and self.is_player_near_object(player, couch):
+                    player.start_special_action("chillen")
+            elif player.bar2_value >= BAR_MAX:
+                bett = self.get_object_by_name("Bett")
+                if bett and self.is_player_near_object(player, bett):
+                    player.start_special_action("instagram")
+        else:
+            # Perfektionismus -> Programmieren am Schreibtisch
+            # Hunger -> Essen am Kochfeld/Herd
+            if player.bar1_value >= BAR_MAX:
+                desk = self.get_object_by_name("Schreibtisch")
+                if desk and self.is_player_near_object(player, desk):
+                    player.start_special_action("programmieren")
+            elif player.bar2_value >= BAR_MAX:
+                herd = self.get_object_by_name("Kochfeld")
+                if herd and self.is_player_near_object(player, herd):
+                    player.start_special_action("essen")
+
+    def get_object_by_name(self, name):
+        for obj in self.interactive_objects:
+            if obj.name == name:
+                return obj
+        return None
+
+    def is_player_near_object(self, player, obj, radius=80):
+        px, py = player.rect.center
+        ix, iy = obj.icon_pos
+        return (px - ix)**2 + (py - iy)**2 < radius**2
+
+    def update_playing(self, dt):
+        # Speed-Up Spawn
+        if self.next_speedup_spawn_time is not None and time.time() >= self.next_speedup_spawn_time:
+            self.spawn_speedup()
+
+        # Speed-Up Aufsammeln
+        for player in (self.player_nina, self.player_philipp):
+            if player is None:
+                continue
+            for speedup in self.speedups[:]:
+                if player.rect.colliderect(speedup.rect):
+                    player.apply_speed_boost(SPEEDUP_DURATION)
+                    self.speedups.remove(speedup)
+
+
+    def draw_rooms(self):
+        for name, rect in self.rooms.items():
+            # Grundfarbe
+            pygame.draw.rect(self.screen, ROOM_BG, rect)
+
+            # Raumhintergrund-Bild (optional)
+            bg_surf = ROOM_BACKGROUND_SURFACES.get(name)
+            if bg_surf is not None:
+                # auf Raumgröße skalieren
+                scaled = pygame.transform.smoothscale(bg_surf, (rect.width, rect.height))
+                self.screen.blit(scaled, rect.topleft)
+
+            # Rahmen
+            pygame.draw.rect(self.screen, (80, 80, 90), rect, 2)
+
+            # Raumname: größer, fett, etwas weiter nach unten
+            font = pygame.font.SysFont(FONT_NAME, 22, bold=True)
+            txt_surf = font.render(name, True, (230, 230, 240))
+            txt_rect = txt_surf.get_rect()
+            txt_rect.midtop = (rect.centerx, rect.top + 16)
+            self.screen.blit(txt_surf, txt_rect)
+
+    def draw_walls_and_doors(self):
+        # Wände
+        for w in self.walls:
+            pygame.draw.rect(self.screen, (100, 100, 110), w)
+
+    def draw_sidebar(self):
+        sidebar_rect = pygame.Rect(0, 0, SIDEBAR_WIDTH, WINDOW_HEIGHT)
+        pygame.draw.rect(self.screen, SIDEBAR_BG, sidebar_rect)
+
+        draw_text(self.screen, "Wohnungsstatus", 24, TEXT_COLOR, 16, 12, "topleft")
+        draw_text(self.screen, "Gegenstände", 18, (190, 190, 210), 16, 46, "topleft")
+
+        y = 70
+        items_sorted = sorted(self.interactive_objects, key=lambda o: (o.room, o.name))
+        for obj in items_sorted:
+            status = "OK" if obj.is_neat else "Chaos"
+            color = (100, 220, 100) if obj.is_neat else (230, 100, 100)
+
+            draw_text(self.screen, f"{obj.room}: {obj.name}", 14, TEXT_COLOR, 16, y, "topleft")
+            draw_text(self.screen, status, 14, color, SIDEBAR_WIDTH - 16, y, "topright")
+            y += 20
+            if y > WINDOW_HEIGHT - 40:
+                break
+
+    def draw_player_bars(self):
+        # Nina links oben
+        x = SIDEBAR_WIDTH + 30
+        y = 10
+        draw_text(self.screen, self.player_nina.name, 18, NINA_COLOR, x, y, "topleft")
+        y += 45
+
+        self.draw_single_bar(self.player_nina.bar1_name, self.player_nina.bar1_value, BAR_MAX,
+                             (x, y, 220, 12), NINA_BAR_COLOR_1)
+        y += 30
+        self.draw_single_bar(self.player_nina.bar2_name, self.player_nina.bar2_value, BAR_MAX,
+                             (x, y, 220, 12), NINA_BAR_COLOR_2)
+
+        # Philipp rechts oben
+        x = WINDOW_WIDTH - 295
+        y = 10
+        draw_text(self.screen, self.player_philipp.name, 18, PHILIPP_COLOR, x, y, "topleft")
+        y += 45
+
+        self.draw_single_bar(self.player_philipp.bar1_name, self.player_philipp.bar1_value, BAR_MAX,
+                             (x, y, 220, 12), PHILIPP_BAR_COLOR_1)
+        y += 30
+        self.draw_single_bar(self.player_philipp.bar2_name, self.player_philipp.bar2_value, BAR_MAX,
+                             (x, y, 220, 12), PHILIPP_BAR_COLOR_2)
+
+    def draw_single_bar(self, label, value, max_value, rect_tuple, color):
+        x, y, w, h = rect_tuple
+        rect = pygame.Rect(x, y, w, h)
+        pygame.draw.rect(self.screen, HEALTH_BAR_BG, rect, border_radius=4)
+        inner = rect.inflate(-2, -2)
+        ratio = max(0.0, min(1.0, value / max_value))
+        fill_width = int(inner.width * ratio)
+        fill_rect = pygame.Rect(inner.left, inner.top, fill_width, inner.height)
+
+        if value >= max_value:
+            # Blink-Effekt bei vollem Balken
+            t = pygame.time.get_ticks() / 200.0  # je kleiner, desto schneller
+            phase = int(t) % 2
+
+            if phase == 0:
+                blink_color = (
+                    min(255, color[0] + 80),
+                    min(255, color[1] + 80),
+                    min(255, color[2] + 80),
+                )
+            else:
+                blink_color = color
+
+            pygame.draw.rect(self.screen, blink_color, fill_rect, border_radius=4)
+            # Extra-Outline für mehr „Alarm“-Effekt
+            pygame.draw.rect(self.screen, (255, 255, 255), rect, 3, border_radius=6)
+        else:
+            pygame.draw.rect(self.screen, color, fill_rect, border_radius=4)
+
+        draw_text(self.screen, label, 14, (220, 220, 220), rect.left, rect.top - 14, "topleft")
+
+
+    def draw_special_icons(self):
+        # Icons für Sonderaktionen, nur wenn jeweiliger Balken voll
+        # Nina: Chillen (Wohnzimmer), Instagram (Schlafzimmer)
+        # Philipp: Programmieren (Arbeitszimmer), Essen (Küche)
+        icon_size = 18
+
+        def draw_icon_at(obj, color, text):
+            x, y = obj.icon_pos
+            rect = pygame.Rect(0, 0, icon_size, icon_size)
+            rect.center = (x, y - 12)
+            pygame.draw.rect(self.screen, color, rect, border_radius=4)
+            pygame.draw.rect(self.screen, (255, 255, 255), rect, 1, border_radius=4)
+            draw_text(self.screen, text, 12, (0, 0, 0), rect.centerx, rect.centery, "center")
+
+        if self.player_nina.bar1_value >= BAR_MAX:
+            couch = self.get_object_by_name("Couch")
+            if couch:
+                draw_icon_at(couch, (255, 180, 200), "C")
+        if self.player_nina.bar2_value >= BAR_MAX:
+            bett = self.get_object_by_name("Bett")
+            if bett:
+                draw_icon_at(bett, (255, 220, 180), "I")
+
+        if self.player_philipp.bar1_value >= BAR_MAX:
+            desk = self.get_object_by_name("Schreibtisch")
+            if desk:
+                draw_icon_at(desk, (180, 200, 255), "P")
+        if self.player_philipp.bar2_value >= BAR_MAX:
+            herd = self.get_object_by_name("Kochfeld")
+            if herd:
+                draw_icon_at(herd, (200, 255, 200), "E")
+
+    def draw_interactive_icons_highlight(self):
+        # Leuchtende Ringe um Icons, wenn Spieler nahe und Zustand passend
+        def can_interact(player, obj):
+            px, py = player.rect.center
+            ix, iy = obj.icon_pos
+            dist_sq = (px - ix)**2 + (py - iy)**2
+            if dist_sq > (80 ** 2):
+                return False
+            if player.is_nina and obj.is_neat:
+                return True
+            if (not player.is_nina) and (not obj.is_neat):
+                return True
+            return False
+
+        for obj in self.interactive_objects:
+            if can_interact(self.player_nina, obj) or can_interact(self.player_philipp, obj):
+                obj.draw_icon_highlight(self.screen)
+
+    def draw_playing(self):
+        self.screen.fill(BG_COLOR)
+        self.draw_sidebar()
+
+        # Spielfeld-Hintergrund
+        playfield_rect = pygame.Rect(SIDEBAR_WIDTH, 0, PLAYFIELD_WIDTH, WINDOW_HEIGHT)
+        pygame.draw.rect(self.screen, BG_COLOR, playfield_rect)
+
+        self.draw_rooms()
+        self.draw_walls_and_doors()
+
+        # Objekte
+        for obj in self.interactive_objects:
+            obj.draw(self.screen)
+
+        # Speed-Ups
+        for su in self.speedups:
+            su.draw(self.screen)
+
+        self.draw_interactive_icons_highlight()
+        self.draw_special_icons()
+
+        # Spieler
+        self.player_nina.draw(self.screen)
+        self.player_philipp.draw(self.screen)
+
+        # Aktionsbalken
+        self.player_nina.draw_action_bar(self.screen)
+        self.player_philipp.draw_action_bar(self.screen)
+
+        # Speed-Up-Balken
+        self.player_nina.draw_speed_boost_bar(self.screen)
+        self.player_philipp.draw_speed_boost_bar(self.screen)
+
+        # Spezialaktionen UI
+        if self.player_nina.special_active and self.player_nina.special_pattern:
+            self.player_nina.special_pattern.draw(self.screen, self.player_nina.rect.centerx, self.player_nina.rect.top - 70)
+
+        if self.player_philipp.special_active and self.player_philipp.special_pattern:
+            self.player_philipp.special_pattern.draw(self.screen, self.player_philipp.rect.centerx, self.player_philipp.rect.top - 70)
+
+        self.draw_player_bars()
+
+        draw_text(self.screen, "ESC: Zurück ins Menü", 16, (180, 180, 180), WINDOW_WIDTH - 10, WINDOW_HEIGHT - 8, "bottomright")
+
+    # --------------
+    # GAME OVER
+    # --------------
+    def end_game(self):
+        if self.end_time is None:
+            self.end_time = time.time()
+
+            duration = self.end_time - self.start_time
+            timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
+
+            entry = {
+                "duration": duration,
+                "nina_name": self.player_nina.name,
+                "nina_changed": self.player_nina.objects_changed_count,
+                "phil_name": self.player_philipp.name,
+                "phil_changed": self.player_philipp.objects_changed_count,
+                "timestamp": timestamp,
+            }
+
+            scores = load_scoreboard()
+            scores.append(entry)
+            save_scoreboard(scores)
+            self.scoreboard_data = scores
+
+        self.game_state = STATE_GAME_OVER
+
+    def handle_game_over_events(self):
+        for event in pygame.event.get():
+            self.handle_quit(event)
+            if event.type == pygame.KEYDOWN:
+                if event.key in (pygame.K_RETURN, pygame.K_BACKSPACE, pygame.K_ESCAPE):
+                    self.game_state = STATE_MENU
+
+    def draw_game_over(self):
+        self.screen.fill(BG_COLOR)
+        draw_text(self.screen, "Wohnung aufgeräumt!", 38, TEXT_COLOR, WINDOW_WIDTH // 2, 80, "center")
+
+        if self.end_time and self.start_time:
+            duration = self.end_time - self.start_time
+        else:
+            duration = 0.0
+
+        draw_text(self.screen, f"Philipp gewinnt wie immer.", 26, PHILIPP_COLOR, WINDOW_WIDTH // 2, 130, "center")
+
+        y = 190
+        draw_text(self.screen, f"Dauer der Unordnung: {duration:.1f} Sekunden", 24, TEXT_COLOR, WINDOW_WIDTH // 2, y, "center")
+        y += 40
+
+        draw_text(self.screen, f"Nina ({self.player_nina.name}) unordentlich gemacht: {self.player_nina.objects_changed_count}", 22, NINA_COLOR, WINDOW_WIDTH // 2, y, "center")
+        y += 30
+        draw_text(self.screen, f"Philipp ({self.player_philipp.name}) aufgeräumt: {self.player_philipp.objects_changed_count}", 22, PHILIPP_COLOR, WINDOW_WIDTH // 2, y, "center")
+
+        y += 50
+        draw_text(self.screen, "Ergebnis wurde im Scoreboard gespeichert.", 18, (200, 200, 220), WINDOW_WIDTH // 2, y, "center")
+
+        y += 40
+        draw_text(self.screen, "ENTER / BACKSPACE / ESC: Zurück ins Menü", 20, (180, 180, 180), WINDOW_WIDTH // 2, y, "center")
+
+    def load_icon_images(self):
+        global OBJECT_ICON_SURFACES
+        OBJECT_ICON_SURFACES = {}
+        for name, filename in OBJECT_ICON_FILES.items():
+            path = os.path.join(ASSET_DIR, ICON_SUBDIR, filename)
+            if not os.path.exists(path):
+                continue
+            try:
+                img = pygame.image.load(path).convert_alpha()
+                OBJECT_ICON_SURFACES[name] = img
+            except Exception as e:
+                print(f"Fehler beim Laden des Objekt-Icons für {name}: {e}")
+
+    def load_room_backgrounds(self):
+        global ROOM_BACKGROUND_SURFACES
+        ROOM_BACKGROUND_SURFACES = {}
+        for name, filename in ROOM_BACKGROUND_FILES.items():
+            path = os.path.join(ASSET_DIR, ROOM_BG_SUBDIR, filename)
+            if not os.path.exists(path):
+                continue
+            try:
+                img = pygame.image.load(path).convert()
+                ROOM_BACKGROUND_SURFACES[name] = img
+            except Exception as e:
+                print(f"Fehler beim Laden des Raum-Backgrounds für {name}: {e}")
+
+    def handle_special_input_key(self, key):
+        # Nina: WASD -> Pfeilrichtungen
+        if self.player_nina and self.player_nina.special_active:
+            direction = None
+            if key == pygame.K_w:
+                direction = "up"
+            elif key == pygame.K_s:
+                direction = "down"
+            elif key == pygame.K_a:
+                direction = "left"
+            elif key == pygame.K_d:
+                direction = "right"
+
+            if direction is not None:
+                finished = self.player_nina.process_special_input(direction)
+                if finished:
+                    if self.player_nina.special_type == "chillen":
+                        self.player_nina.bar1_value = 0.0
+                        self.player_nina.bar1_full_announced = False
+                    elif self.player_nina.special_type == "instagram":
+                        self.player_nina.bar2_value = 0.0
+                        self.player_nina.bar2_full_announced = False
+                    self.player_nina.trigger_special_phrase(self.player_nina.special_type)
+                    self.player_nina.cancel_special_action()
+
+
+        # Philipp: Pfeiltasten -> Pfeilrichtungen
+        if self.player_philipp and self.player_philipp.special_active:
+            direction = None
+            if key == pygame.K_UP:
+                direction = "up"
+            elif key == pygame.K_DOWN:
+                direction = "down"
+            elif key == pygame.K_LEFT:
+                direction = "left"
+            elif key == pygame.K_RIGHT:
+                direction = "right"
+
+            if direction is not None:
+                finished = self.player_philipp.process_special_input(direction)
+                if finished:
+                    if self.player_philipp.special_type == "programmieren":
+                        self.player_philipp.bar1_value = 0.0
+                        self.player_philipp.bar1_full_announced = False
+                    elif self.player_philipp.special_type == "essen":
+                        self.player_philipp.bar2_value = 0.0
+                        self.player_philipp.bar2_full_announced = False
+                    self.player_philipp.trigger_special_phrase(self.player_philipp.special_type)
+                    self.player_philipp.cancel_special_action()
+
+
+    def handle_settings_events(self):
+        for event in pygame.event.get():
+            self.handle_quit(event)
+            if event.type == pygame.KEYDOWN:
+                if event.key in (pygame.K_ESCAPE, pygame.K_BACKSPACE, pygame.K_RETURN):
+                    self.game_state = STATE_MENU
+            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                mx, my = event.pos
+                self.handle_settings_click(mx, my)
+
+    def handle_settings_click(self, mx, my):
+        global BASE_SPEED, NINA_ACTION_TIME_NEAT_TO_MESSY, PHILIPP_ACTION_TIME_MESSY_TO_NEAT
+        global BAR_INCREASE_PER_ACTION, BAR_INCREASE_PER_SEC_NINA_BORED, BAR_INCREASE_PER_SEC_PHIL_HUNGRY
+        global BAR_MAX, SPECIAL_REQUIRED_STREAK, SPEEDUP_FREQUENCY
+
+
+        # Geometrie exakt wie in draw_settings
+        start_y = 120
+        row_height = 40
+        x_start = 140
+        button_w = 32
+        button_h = 28
+
+        for idx, (var_name, label, vmin, vmax, step, is_int) in enumerate(SETTINGS_DEFINITIONS):
+            x = x_start
+            y = start_y + idx * row_height
+
+            # Label sitzt nur zur Deko, brauchen wir hier nicht
+
+            # Minus-Button: selbe Berechnung wie in draw_settings
+            x_minus = x + 300
+            minus_rect = pygame.Rect(x_minus, y, button_w, button_h)
+
+            # Wert in der Mitte (nicht klickbar)
+            x_value_center = x_minus + 60  # du hast x += 60 vor dem Wert
+
+            # Plus-Button
+            x_plus = x_value_center + 30
+            plus_rect = pygame.Rect(x_plus, y, button_w, button_h)
+
+            # Klick prüfen
+            if minus_rect.collidepoint(mx, my) or plus_rect.collidepoint(mx, my):
+                current_value = globals()[var_name]
+                delta = -step if minus_rect.collidepoint(mx, my) else step
+                new_value = max(vmin, min(vmax, current_value + delta))
+                if is_int:
+                    new_value = int(new_value)
+                globals()[var_name] = new_value
+                break
+
+    def draw_settings(self):
+        self.screen.fill(BG_COLOR)
+        draw_text(self.screen, "Game-Settings", 36, TEXT_COLOR, WINDOW_WIDTH // 2, 40, "center")
+        draw_text(self.screen, "(Wirksam für neue Runden ab dem nächsten Spielstart)", 18,
+                  (200, 200, 220), WINDOW_WIDTH // 2, 80, "center")
+
+        start_y = 120
+        row_height = 40
+        x_start = 140
+        value_x = WINDOW_WIDTH // 2 + 40
+        button_w = 32
+        button_h = 28
+
+        for idx, (var_name, label, vmin, vmax, step, is_int) in enumerate(SETTINGS_DEFINITIONS):
+            x = x_start
+
+            y = start_y + idx * row_height
+
+            # Label
+            draw_text(self.screen, label, 20, TEXT_COLOR, x_start, y + button_h // 2, "midleft")
+
+            x += 300
+
+            # Minus-Button
+            minus_rect = pygame.Rect(x, y, button_w, button_h)
+            pygame.draw.rect(self.screen, (60, 60, 70), minus_rect, border_radius=6)
+            pygame.draw.rect(self.screen, (200, 200, 200), minus_rect, 2, border_radius=6)
+            draw_text(self.screen, "-", 20, TEXT_COLOR, minus_rect.centerx, minus_rect.centery, "center")
+
+            x += 60
+
+            # aktueller Wert
+            value = globals()[var_name]
+            value_str = f"{int(value)}" if isinstance(value, int) or is_int else f"{value:.1f}"
+            draw_text(self.screen, value_str, 20, (180, 220, 180),
+                      x, y + button_h // 2, "center")
+
+            x += 30
+
+            # Plus-Button
+            plus_rect = pygame.Rect(x, y, button_w, button_h)
+            pygame.draw.rect(self.screen, (60, 60, 70), plus_rect, border_radius=6)
+            pygame.draw.rect(self.screen, (200, 200, 200), plus_rect, 2, border_radius=6)
+            draw_text(self.screen, "+", 20, TEXT_COLOR, plus_rect.centerx, plus_rect.centery, "center")
+
+
+
+        draw_text(self.screen, "Zurück: ESC / Backspace / Enter", 18,
+                  (180, 180, 180), WINDOW_WIDTH - 20, WINDOW_HEIGHT - 10, "bottomright")
+
+    def schedule_next_speedup(self):
+        # zufälliges Intervall, modifiziert durch SPEEDUP_FREQUENCY
+        # größere Häufigkeit -> kürzere Intervalle
+        base_interval = random.uniform(SPEEDUP_MIN_INTERVAL, SPEEDUP_MAX_INTERVAL)
+        interval = base_interval / max(0.1, SPEEDUP_FREQUENCY)
+        self.next_speedup_spawn_time = time.time() + interval
+
+    def spawn_speedup(self):
+        # zufällig einen Raum wählen
+        if not self.rooms:
+            return
+        room_name, room_rect = random.choice(list(self.rooms.items()))
+
+        # Flur ist auch okay, sonst nur echte Räume
+        # (hier einfach alle Räume inklusive Flur)
+        size = 32
+        max_tries = 50
+        for _ in range(max_tries):
+            x = random.randint(room_rect.left + 10, room_rect.right - size - 10)
+            y = random.randint(room_rect.top + 10, room_rect.bottom - size - 10)
+            rect = pygame.Rect(x, y, size, size)
+
+            # nicht in Wände hinein
+            if any(rect.colliderect(w) for w in self.walls):
+                continue
+            # nicht direkt auf einem interaktiven Objekt
+            if any(rect.colliderect(o.rect) for o in self.interactive_objects):
+                continue
+
+            self.speedups.append(SpeedUpPickup(rect))
+            break
+
+        self.schedule_next_speedup()
+
+
+
+
+if __name__ == "__main__":
+    game = Game()
+    game.run()
