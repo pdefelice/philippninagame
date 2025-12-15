@@ -8,9 +8,25 @@ from PIL import Image, ImageSequence
 
 pygame.init()
 
+def resource_path(relative_path: str) -> str:
+    """
+    Liefert einen Pfad zu Ressourcen, der sowohl im Entwicklermodus
+    als auch in der von PyInstaller gebauten EXE funktioniert.
+    """
+    # Wenn als EXE gebündelt (PyInstaller)
+    if hasattr(sys, "_MEIPASS"):
+        base_path = sys._MEIPASS
+    else:
+        # Normaler Python-Start: Verzeichnis dieser Datei
+        base_path = os.path.dirname(os.path.abspath(__file__))
+    return os.path.join(base_path, relative_path)
+
+
 # region Constants
 WINDOW_WIDTH = 1200
 WINDOW_HEIGHT = 700
+
+OBJECT_SIZE = 50
 
 SIDEBAR_WIDTH = 280  # linke Live-Übersicht
 PLAYFIELD_WIDTH = WINDOW_WIDTH - SIDEBAR_WIDTH
@@ -138,18 +154,35 @@ OBJECT_SYMBOLS = {
 SETTINGS_DEFINITIONS = [
     # name, label, min, max, step, is_int
     ("BASE_SPEED", "Spieler-Geschwindigkeit", 60, 600, 20, True),
-    ("NINA_ACTION_TIME_NEAT_TO_MESSY", "Nina Aktionsdauer (s)", 0.5, 10.0, 0.5, False),
-    ("PHILIPP_ACTION_TIME_MESSY_TO_NEAT", "Philipp Aktionsdauer (s)", 0.5, 10.0, 0.5, False),
-    ("BAR_INCREASE_PER_ACTION", "Balken + pro Aktion", 1.0, 20.0, 1.0, False),
-    ("BAR_INCREASE_PER_SEC_NINA_BORED", "Nina Langeweile pro Sekunde", 0.5, 10.0, 0.5, False),
-    ("BAR_INCREASE_PER_SEC_PHIL_HUNGRY", "Philipp Hunger pro Sekunde", 0.5, 10.0, 0.5, False),
+
+    # Basisaktionen
+    ("NINA_ACTION_TIME_NEAT_TO_MESSY", "Nina Aktionsdauer (s)", 1.0, 10.0, 0.5, False),
+    ("PHILIPP_ACTION_TIME_MESSY_TO_NEAT", "Philipp Aktionsdauer (s)", 1.0, 10.0, 0.5, False),
+
+    # Balken-Dynamik
+    ("BAR_INCREASE_PER_ACTION", "Balken + pro Aktion", 1.0, 30.0, 1.0, False),
+    ("BAR_INCREASE_PER_SEC_NINA_BORED", "Nina Langeweile pro Sek.", 0.1, 10.0, 0.1, False),
+    ("BAR_INCREASE_PER_SEC_PHIL_HUNGRY", "Philipp Hunger pro Sek.", 0.1, 10.0, 0.1, False),
     ("BAR_MAX", "Balken-Maximum", 20, 200, 10, True),
-    # Wird jetzt als Länge der Pfeilkette benutzt
+
+    # Sonderaktionen (Pfeilsequenz)
     ("SPECIAL_REQUIRED_STREAK", "Länge Pfeil-Kette", 3, 10, 1, True),
+
+    # Speed-Ups
     ("SPEEDUP_FREQUENCY", "Speed-Up Häufigkeit", 0.5, 3.0, 0.1, False),
+    ("SPEEDUP_DURATION", "Speed-Up Dauer (s)", 1.0, 15.0, 0.5, False),
+
+    # Abfucken-Dynamik
+    ("ABFUCKEN_DURATION", "Abfucken Dauer (s)", 2.0, 15.0, 0.5, False),
+    ("ABFUCKEN_COOLDOWN", "Abfucken Cooldown (s)", 5.0, 120.0, 5.0, False),
+    ("ABFUCKEN_DISTANCE_THRESHOLD", "Abfucken Distanz (px)", 40.0, 300.0, 10.0, False),
+    ("ABFUCKEN_STUN_DURATION", "Stun-Dauer Verlierer (s)", 2.0, 20.0, 1.0, False),
+
+    # Visuals / Lesbarkeit
+    ("ACTION_AREA_ALPHA", "Objekt-Opacity (0–255)", 50, 255, 5, True),
 ]
 
-ASSET_DIR = "assets"
+ASSET_DIR = resource_path("assets")
 ICON_SUBDIR = "icons"
 ROOM_BG_SUBDIR = "rooms"
 
@@ -233,6 +266,117 @@ ABFUCKEN_DURATION = 5.0          # Dauer des Abfucken-Duells in Sekunden
 ABFUCKEN_COOLDOWN = 30.0         # Cooldown zwischen zwei Abfucken-Sessions
 ABFUCKEN_DISTANCE_THRESHOLD = 120  # max. Abstand zwischen Spielern, um Abfucken starten zu können
 ABFUCKEN_STUN_DURATION = 10.0    # Dauer der Bewegungssperre für den Verlierer
+
+INSTRUCTION_LINE_HEIGHT = 26
+INSTRUCTIONS_START_Y = 110
+INSTRUCTIONS_BOTTOM_MARGIN = 60
+INSTRUCTION_LINES = [
+    # (Text, Stil) – Stil: "h1", "h2", "body", "bullet"
+
+    ("Überblick", "h1"),
+    ("„Alltag von Philipp & Nina“ ist ein kooperativ-kompetitives Couch-Co-Op-Spiel in einer gemeinsamen Wohnung.",
+     "body"),
+    ("Nina sorgt für Chaos, Philipp versucht aufzuräumen. Räume, Gegenstände und Sonderaktionen bilden typische Alltagssituationen nach – mit Humor.",
+     "body"),
+
+    ("Ziel des Spiels", "h1"),
+    ("Das Spiel endet, wenn alle interaktiven Gegenstände ordentlich sind.", "bullet"),
+    ("Nina „gewinnt“, wenn sie das Chaos möglichst lange aufrechterhält.", "bullet"),
+    ("Philipp „gewinnt“ immer, weil am Ende alles aufgeräumt ist – je länger das dauert, desto erfolgreicher war Nina.",
+     "bullet"),
+
+    ("Steuerung", "h1"),
+    ("Nina", "h2"),
+    ("Bewegung: W (hoch), A (links), S (runter), D (rechts)", "bullet"),
+    ("Aktion: Leertaste", "bullet"),
+    ("", "body"),
+    ("Philipp", "h2"),
+    ("Bewegung: Pfeiltasten", "bullet"),
+    ("Aktion: Enter", "bullet"),
+
+    ("Wohnung & Gegenstände", "h1"),
+    ("Die Wohnung besteht aus Küche, Flur, Wohnzimmer, Schlafzimmer, Arbeitszimmer, Sportzimmer und Bad.",
+     "body"),
+    ("Räume sind nur über Türen vom Flur aus betretbar.", "bullet"),
+    ("Interaktive Gegenstände sind durch farbige Flächen und Status-Icons markiert:", "body"),
+    ("Grün: ordentlich · Rot: unordentlich", "bullet"),
+    ("Die Transparenz dieser Flächen kann im Settings-Menü angepasst werden.", "bullet"),
+
+    ("Interaktionen mit Gegenständen", "h1"),
+    ("Nina kann nur ordentliche Gegenstände unordentlich machen.", "bullet"),
+    ("Philipp kann nur unordentliche Gegenstände aufräumen.", "bullet"),
+    ("Steht eine Figur nah genug an einem passenden Gegenstand, leuchtet das Icon über dem Objekt.", "bullet"),
+    ("Halte dann die Aktionstaste gedrückt, um die Aktion auszuführen.", "bullet"),
+    ("Über der Figur erscheint ein Fortschrittsbalken, der die verbleibende Aktionszeit zeigt.", "bullet"),
+
+    ("Statusbalken der Spieler", "h1"),
+    ("Nina – Überanstrengung", "h2"),
+    ("Steigt mit jeder Unordnungs-Aktion. Ist der Balken voll, bewegt sich Nina nur noch sehr langsam, bis sie im Wohnzimmer auf der Couch „Chillen“ als Sonderaktion ausführt.",
+     "body"),
+    ("Nina – Langeweile", "h2"),
+    ("Steigt automatisch mit der Zeit. Ist der Balken voll, dauern ihre Unordnungs-Aktionen doppelt so lange, bis sie im Schlafzimmer am Bett „Instagram“ als Sonderaktion macht.",
+     "body"),
+    ("Philipp – Perfektionismus", "h2"),
+    ("Steigt mit jeder Aufräum-Aktion. Ist der Balken voll, dauern seine Aufräum-Aktionen doppelt so lange, bis er im Arbeitszimmer am Schreibtisch „Programmieren“ als Sonderaktion ausführt.",
+     "body"),
+    ("Philipp – Hunger", "h2"),
+    ("Steigt automatisch mit der Zeit. Ist der Balken voll, bewegt sich Philipp nur noch sehr langsam, bis er in der Küche am Kochfeld „Essen“ als Sonderaktion macht.",
+     "body"),
+
+    ("Sonderaktionen (Chillen, Instagram, Programmieren, Essen)", "h1"),
+    ("Wird einer der oben genannten Balken voll, erscheint an einem bestimmten Objekt ein Icon für die passende Sonderaktion.",
+     "bullet"),
+    ("Nur der jeweilige Spieler kann diese Aktion auslösen (z.B. Nina an der Couch für „Chillen“).", "bullet"),
+    ("Nach dem Start der Sonderaktion erscheint eine Pfeil-Sequenz (↑ → ↓ ←) auf dem Bildschirm.", "body"),
+    ("Nina gibt die Sequenz mit WASD ein, Philipp mit den Pfeiltasten.", "bullet"),
+    ("Jeder richtige Schritt färbt den entsprechenden Pfeil grün, Fehler setzen die Sequenz zurück.", "bullet"),
+    ("Bei vollständig korrekter Eingabe wird der zugehörige Statusbalken geleert, ein spielerspezifischer Spruch angezeigt und ein animiertes GIF über der Figur abgespielt.",
+     "bullet"),
+
+    ("Speed-Ups", "h1"),
+    ("In zufälligen Zeitabständen erscheinen Speed-Up-Symbole auf der Map.", "bullet"),
+    ("Die Häufigkeit und Dauer der Speed-Ups können im Settings-Menü angepasst werden.", "bullet"),
+    ("Läuft ein Spieler darüber, erhält er für einige Sekunden doppelte Bewegungsgeschwindigkeit.", "bullet"),
+    ("Ein gelber Balken über der Figur zeigt die verbleibende Speed-Up-Zeit an.", "bullet"),
+
+    ("Abfucken – Duo-Spezialaktion", "h1"),
+    ("Sind Nina und Philipp nah genug beieinander und der Abfucken-Cooldown ist abgelaufen, erscheint ein Abfucken-Icon über ihren Köpfen.",
+     "body"),
+    ("Drückt einer der beiden seine Aktionstaste, startet „Abfucken“:", "body"),
+    ("Beide Spieler können sich währenddessen nicht bewegen, alle anderen Aktionen werden abgebrochen.",
+     "bullet"),
+    ("Über den Köpfen der Spieler zählen Anzeigen, wie oft ihre Aktionstaste gedrückt wurde.", "bullet"),
+    ("Zwischen den Figuren läuft ein spezielles Abfucken-GIF.", "bullet"),
+    ("Nach Ablauf des Abfucken-Timers gewinnt der Spieler mit den meisten Hits:", "body"),
+    ("Der Gewinner ruft einen zufälligen Gewinnerspruch.", "bullet"),
+    ("Der Verlierer ruft einen Verliererspruch und ist für einige Sekunden gestunnt (roter Balken über der Figur).",
+     "bullet"),
+    ("Während des Cooldowns kann kein neues Abfucken gestartet werden. Eine zentrale Leiste oben zeigt Dauer, Cooldown oder „bereit“ (voll, gelb blinkend).",
+     "body"),
+
+    ("Scoreboard & Spielende", "h1"),
+    ("Sind alle Gegenstände ordentlich, endet das Spiel.", "bullet"),
+    ("Eine Abschlussübersicht zeigt u.a. Spielzeit, von Nina unordentlich gemachte und von Philipp aufgeräumte Gegenstände.",
+     "bullet"),
+    ("Diese Daten werden im Scoreboard gespeichert und können später eingesehen werden.", "bullet"),
+
+    ("Game-Settings", "h1"),
+    ("Im Hauptmenü gibt es einen Button „Game-Settings“.", "body"),
+    ("Dort können u.a. folgende Parameter angepasst werden:", "body"),
+    ("Bewegungsgeschwindigkeit der Spieler", "bullet"),
+    ("Dauer der Aufräum-/Unordnungs-Aktionen", "bullet"),
+    ("Anstiegsgeschwindigkeit der Statusbalken und deren Maximum", "bullet"),
+    ("Länge der Pfeil-Sequenzen für Sonderaktionen", "bullet"),
+    ("Häufigkeit und Dauer der Speed-Ups", "bullet"),
+    ("Abfucken-Dauer, Cooldown, Distanz-Schwelle und Stun-Dauer", "bullet"),
+    ("Transparenz der farbigen Interaktionsflächen", "bullet"),
+    ("Einstellungen gelten für neue Runden ab dem nächsten Spielstart.", "body"),
+
+    ("Bedienung & Navigation", "h1"),
+    ("ESC im laufenden Spiel: zurück ins Hauptmenü.", "bullet"),
+    ("Scoreboard, Anleitung und Settings: ESC / Backspace / Enter führen zurück ins Hauptmenü.", "bullet"),
+    ("Viel Spaß beim gemeinsamen Chaos, Aufräumen und Abfucken!", "body"),
+]
 # endregion
 
 # region Helpers
@@ -969,7 +1113,7 @@ class Game:
         self.game_state = STATE_MENU
 
         # Menu
-        self.menu_selected_difficulty = "Leichte Unordnung"
+        self.menu_selected_difficulty = "Großes Durcheinander"
         self.input_nina = ""
         self.input_philipp = ""
         self.active_input = None  # "nina" oder "phil"
@@ -1010,6 +1154,10 @@ class Game:
 
         # Erzeuge UI Buttons im Menü
         self.create_menu_buttons()
+
+        # Anleitung – Scrollposition
+        self.instructions_scroll = 0.0
+
 
     # -----------------
     # Menü / Buttons
@@ -1297,11 +1445,11 @@ class Game:
                     )
 
     def create_objects(self):
-        def add_obj(room, name, relx, rely, w, h):
+        def add_obj(room, name, relx, rely):
             r = self.rooms[room]
             base_x = r.left + int(r.width * relx)
             base_y = r.top + int(r.height * rely) + 30
-            rect = pygame.Rect(base_x, base_y, w, h)
+            rect = pygame.Rect(base_x, base_y, OBJECT_SIZE, OBJECT_SIZE)
 
             # Stelle sicher, dass das Objekt im Raum bleibt
             rect.clamp_ip(r)
@@ -1332,44 +1480,44 @@ class Game:
             self.interactive_objects.append(InteractiveObject(room, name, rect, initial_neat=True))
 
         # Küche
-        add_obj("Küche", "Kochfeld", 0.08, 0.21, 50, 50)
-        add_obj("Küche", "Kühlschrank", 0.81, 0.2, 50, 50)
-        add_obj("Küche", "Küchentisch", 0.43, 0.57, 50, 50)
-        add_obj("Küche", "Spülbecken", 0.48, 0.19, 50, 50)  # extra
+        add_obj("Küche", "Kochfeld", 0.08, 0.21)
+        add_obj("Küche", "Kühlschrank", 0.81, 0.2)
+        add_obj("Küche", "Küchentisch", 0.43, 0.57)
+        add_obj("Küche", "Spülbecken", 0.48, 0.19)  # extra
 
         # Flur
-        add_obj("Flur", "Schuhregal", 0.2, 0.1, 50, 50)
-        add_obj("Flur", "Garderobe", 0.6, 0.1, 50, 50)
-        add_obj("Flur", "Ablage", 0.4, 0.6, 50, 50)       # extra
+        add_obj("Flur", "Schuhregal", 0.08, 0.38)
+        add_obj("Flur", "Garderobe", 0.78, 0.15)
+        add_obj("Flur", "Ablage", 0.78, 0.38)       # extra
 
         # Arbeitszimmer
-        add_obj("Arbeitszimmer", "Schreibtisch", 0.1, 0.2, 50, 50)
-        add_obj("Arbeitszimmer", "Regale", 0.6, 0.1, 50, 50)
-        add_obj("Arbeitszimmer", "Papierstapel", 0.3, 0.6, 50, 50)  # extra
+        add_obj("Arbeitszimmer", "Schreibtisch", 0.62, 0.19)
+        add_obj("Arbeitszimmer", "Regale", 0.12, 0.13)
+        add_obj("Arbeitszimmer", "Papierstapel", 0.28, 0.55)  # extra
 
         # Schlafzimmer
-        add_obj("Schlafzimmer", "Bett", 0.1, 0.4, 50, 50)
-        add_obj("Schlafzimmer", "Schrank", 0.65, 0.1, 50, 50)
-        add_obj("Schlafzimmer", "Klamotten auf Sessel", 0.4, 0.7, 50, 50)
-        add_obj("Schlafzimmer", "Nachttisch", 0.65, 0.6, 50, 50)  # extra
+        add_obj("Schlafzimmer", "Bett", 0.23, 0.35)
+        add_obj("Schlafzimmer", "Schrank", 0.75, 0.2)
+        add_obj("Schlafzimmer", "Kommode", 0.8, 0.48)
+        add_obj("Schlafzimmer", "Nachttisch", 0.44, 0.18)  # extra
 
         # Bad
-        add_obj("Bad", "Klamotten auf Mülleimer", 0.2, 0.1, 50, 50)
-        add_obj("Bad", "Badschrank", 0.6, 0.1, 50, 50)
-        add_obj("Bad", "Dusche", 0.3, 0.5, 50, 50)
-        add_obj("Bad", "Waschbecken", 0.2, 0.7, 50, 50)  # extra
+        add_obj("Bad", "Dusche", 0.15, 0.12)
+        add_obj("Bad", "Badschrank", 0.78, 0.09)
+        add_obj("Bad", "Teppich", 0.45, 0.44)
+        add_obj("Bad", "Waschbecken", 0.43, 0.12)  # extra
 
         # Wohnzimmer
-        add_obj("Wohnzimmer", "Couch", 0.1, 0.4, 50, 50)
-        add_obj("Wohnzimmer", "Wohnzimmertisch", 0.4, 0.6, 50, 50)
-        add_obj("Wohnzimmer", "Wohnzimmerregale", 0.65, 0.1, 50, 50)
-        add_obj("Wohnzimmer", "TV-Bank", 0.2, 0.1, 50, 50)  # extra
+        add_obj("Wohnzimmer", "Couch", 0.41, 0.64)
+        add_obj("Wohnzimmer", "Wohnzimmertisch", 0.41, 0.39)
+        add_obj("Wohnzimmer", "Wohnzimmerregale", 0.07, 0.07)
+        add_obj("Wohnzimmer", "TV-Bank", 0.41, 0.1)  # extra
 
         # Sportzimmer
-        add_obj("Sportzimmer", "Hantelbank", 0.2, 0.5, 50, 50)
-        add_obj("Sportzimmer", "Yoga-Matten", 0.6, 0.5, 50, 50)
-        add_obj("Sportzimmer", "Sportregal", 0.6, 0.1, 50, 50)
-        add_obj("Sportzimmer", "Boxsack", 0.2, 0.1, 50, 50)  # extra
+        add_obj("Sportzimmer", "Hantelbank", 0.12, 0.05)
+        add_obj("Sportzimmer", "Yoga-Matten", 0.44, 0.36)
+        add_obj("Sportzimmer", "Sportregal", 0.74, 0.04)
+        add_obj("Sportzimmer", "Liegebank", 0.05, 0.48)  # extra
 
     def apply_initial_messy(self, ratio):
         total = len(self.interactive_objects)
@@ -1417,12 +1565,10 @@ class Game:
             sys.exit()
         if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
             # ESC -> im Spiel zurück ins Menü, sonst beenden
-            if self.game_state in (STATE_MENU, STATE_INSTRUCTIONS, STATE_SCOREBOARD, STATE_GAME_OVER):
-                pygame.quit()
-                sys.exit()
-            elif self.game_state == STATE_PLAYING:
+            if self.game_state == STATE_PLAYING:
                 # optional: zurück ins Menü
                 self.game_state = STATE_MENU
+            self.game_state = STATE_MENU
 
     # --------------
     # MENU
@@ -1454,6 +1600,7 @@ class Game:
                             self.game_state = STATE_SCOREBOARD
                         elif kind == "instructions":
                             self.game_state = STATE_INSTRUCTIONS
+                            self.instructions_scroll = 0.0
                         elif kind == "settings":
                             self.game_state = STATE_SETTINGS
                         elif kind == "start":
@@ -1527,76 +1674,100 @@ class Game:
     def handle_instructions_events(self):
         for event in pygame.event.get():
             self.handle_quit(event)
+
             if event.type == pygame.KEYDOWN:
-                if event.key == pygame.K_BACKSPACE or event.key == pygame.K_ESCAPE or event.key == pygame.K_RETURN:
+                if event.key in (pygame.K_ESCAPE, pygame.K_BACKSPACE, pygame.K_RETURN):
                     self.game_state = STATE_MENU
+                elif event.key in (pygame.K_DOWN, pygame.K_PAGEDOWN):
+                    self.scroll_instructions(3 * INSTRUCTION_LINE_HEIGHT)
+                elif event.key in (pygame.K_UP, pygame.K_PAGEUP):
+                    self.scroll_instructions(-3 * INSTRUCTION_LINE_HEIGHT)
+                elif event.key == pygame.K_HOME:
+                    self.instructions_scroll = 0.0
+                elif event.key == pygame.K_END:
+                    self.instructions_scroll = self.get_instructions_max_scroll()
+
+            elif event.type == pygame.MOUSEBUTTONDOWN:
+                # Mausrad: 4 = hoch, 5 = runter
+                if event.button == 4:
+                    self.scroll_instructions(-2 * INSTRUCTION_LINE_HEIGHT)
+                elif event.button == 5:
+                    self.scroll_instructions(2 * INSTRUCTION_LINE_HEIGHT)
+
 
     def draw_instructions(self):
         self.screen.fill(BG_COLOR)
-        draw_text(self.screen, "Spielanleitung", 36, TEXT_COLOR, WINDOW_WIDTH // 2, 40, "center")
 
-        lines = [
-            "Grundidee:",
-            "- Nina macht die Wohnung unordentlich, Philipp räumt auf.",
-            "- Das Spiel endet, wenn alle Gegenstände ordentlich sind.",
-            "- Philipp 'gewinnt' immer – interessant ist, wie lange Nina das Chaos halten konnte.",
-            "",
-            "Steuerung:",
-            "Nina:",
-            "  - WASD: Bewegung",
-            "  - Leertaste: Aktion (Unordnung stiften oder Sonderaktion starten)",
-            "Philipp:",
-            "  - Pfeiltasten: Bewegung",
-            "  - Enter: Aktion (aufräumen oder Sonderaktion starten)",
-            "",
-            "Interaktive Gegenstände:",
-            "- In jedem Raum stehen Möbel / Objekte mit einem Icon.",
-            "- Wenn du nah genug dran bist und der Gegenstand zu deiner Rolle passt,",
-            "  leuchtet der Rand des Icons.",
-            "- Halte dann deine Aktionstaste gedrückt, um:",
-            "  - als Nina: einen ordentlichen Gegenstand unordentlich zu machen,",
-            "  - als Philipp: einen unordentlichen Gegenstand aufzuräumen.",
-            "- Über dem Charakter siehst du einen Fortschrittsbalken.",
-            "",
-            "Balken (oben im HUD):",
-            "Nina:",
-            "  - Überanstrengung: steigt bei jeder Aktion. Voll -> Nina läuft nur sehr langsam,",
-            "    bis sie im Wohnzimmer auf der Couch 'Chillen' durchführt.",
-            "  - Langeweile: steigt automatisch mit der Zeit. Voll -> Unordnung-Aktionen dauern",
-            "    doppelt so lange, bis Nina im Schlafzimmer am Bett 'Instagram' macht.",
-            "",
-            "Philipp:",
-            "  - Perfektionismus: steigt bei jeder Aufräumaktion. Voll -> Aufräumen dauert",
-            "    doppelt so lange, bis Philipp im Arbeitszimmer am Schreibtisch 'Programmieren' macht.",
-            "  - Hunger: steigt automatisch mit der Zeit. Voll -> Philipp läuft nur sehr langsam,",
-            "    bis er in der Küche am Herd 'Essen' macht.",
-            "",
-            "Sonderaktionen – Pfeilketten-Minispiel:",
-            "- Wenn einer der speziellen Balken voll ist, erscheint ein Extra-Icon",
-            "  an Couch, Bett, Schreibtisch oder Herd.",
-            "- Geh mit der passenden Figur dorthin und drücke deine Aktionstaste,",
-            "  um die Sonderaktion zu starten.",
-            "- Es erscheint eine Reihe von Pfeilen (↑ → ↓ ←).",
-            "- Nina gibt die Pfeile mit WASD ein, Philipp mit den Pfeiltasten.",
-            "- Jeder richtige Schritt färbt den betreffenden Pfeil grün.",
-            "- Bei einem Fehler beginnt die Kette wieder von vorne.",
-            "- Wenn alle Pfeile in der Reihe korrekt waren, ist die Sonderaktion erfolgreich",
-            "  und der zugehörige Balken wird wieder geleert.",
-            "",
-            "Bedienung:",
-            "- ESC im Spiel: zurück ins Hauptmenü.",
-            "- Scoreboard: Übersicht vergangener Runden.",
-            "- Game-Settings: wichtige Spielparameter (z.B. Geschwindigkeit, Dauer) anpassen.",
-            "",
-            "Zurück zum Menü: ESC / Backspace / Enter",
-        ]
+        # Haupttitel
+        title_font = pygame.font.SysFont(FONT_NAME, 40, bold=True)
+        subtitle_font = pygame.font.SysFont(FONT_NAME, 18, bold=False)
 
-        y = 90
-        for line in lines:
-            draw_text(self.screen, line, 20, TEXT_COLOR, 60, y, "topleft")
-            y += 26
-            if y > WINDOW_HEIGHT - 40:
+        title_surf = title_font.render("Spielanleitung", True, TEXT_COLOR)
+        title_rect = title_surf.get_rect(center=(WINDOW_WIDTH // 2, 40))
+        self.screen.blit(title_surf, title_rect)
+
+        subtitle_surf = subtitle_font.render("Steuerung, Mechaniken & Tipps", True, (200, 200, 220))
+        subtitle_rect = subtitle_surf.get_rect(center=(WINDOW_WIDTH // 2, 72))
+        self.screen.blit(subtitle_surf, subtitle_rect)
+
+        # Textbereiche
+        y0 = INSTRUCTIONS_START_Y - self.instructions_scroll
+        x_left = 80
+
+        h1_font = pygame.font.SysFont(FONT_NAME, 24, bold=True)
+        h2_font = pygame.font.SysFont(FONT_NAME, 20, bold=True)
+        body_font = pygame.font.SysFont(FONT_NAME, 20, bold=False)
+
+        for idx, (text, style) in enumerate(INSTRUCTION_LINES):
+            y = y0 + idx * INSTRUCTION_LINE_HEIGHT
+
+            # Nur sichtbare Zeilen zeichnen
+            if y < INSTRUCTIONS_START_Y - INSTRUCTION_LINE_HEIGHT:
+                continue
+            if y > WINDOW_HEIGHT - INSTRUCTIONS_BOTTOM_MARGIN:
                 break
+
+            if style == "h1":
+                font = h1_font
+                color = (230, 230, 245)
+                # leichte Schattenkante für Überschrift
+                shadow = h1_font.render(text, True, (0, 0, 0))
+                shadow_rect = shadow.get_rect(topleft=(x_left + 1, y + 1))
+                self.screen.blit(shadow, shadow_rect)
+                surf = font.render(text, True, color)
+                rect = surf.get_rect(topleft=(x_left, y))
+                self.screen.blit(surf, rect)
+
+            elif style == "h2":
+                font = h2_font
+                color = (210, 210, 235)
+                surf = font.render(text, True, color)
+                rect = surf.get_rect(topleft=(x_left, y))
+                self.screen.blit(surf, rect)
+
+            elif style == "bullet":
+                font = body_font
+                color = TEXT_COLOR
+                bullet_text = "• " + text
+                surf = font.render(bullet_text, True, color)
+                rect = surf.get_rect(topleft=(x_left + 20, y))
+                self.screen.blit(surf, rect)
+
+            else:  # "body" oder leer
+                font = body_font
+                color = TEXT_COLOR
+                surf = font.render(text, True, color)
+                rect = surf.get_rect(topleft=(x_left, y))
+                self.screen.blit(surf, rect)
+
+        # Scroll-Hinweis unten rechts
+        hint_font = pygame.font.SysFont(FONT_NAME, 16, bold=False)
+        hint_text = "Scrollen: ↑/↓ · PageUp/PageDown · Mausrad  |  Zurück: ESC / Backspace / Enter"
+        hint_surf = hint_font.render(hint_text, True, (180, 180, 190))
+        hint_rect = hint_surf.get_rect(bottomright=(WINDOW_WIDTH - 20, WINDOW_HEIGHT - 10))
+        self.screen.blit(hint_surf, hint_rect)
+
+
 
 
     # --------------
@@ -1605,12 +1776,6 @@ class Game:
     def handle_scoreboard_events(self):
         for event in pygame.event.get():
             self.handle_quit(event)
-            if event.type == pygame.KEYDOWN:
-                if event.key == pygame.K_ESCAPE:
-                    pygame.quit()
-                    sys.exit()
-                if event.key in (pygame.K_BACKSPACE, pygame.K_RETURN):
-                    self.game_state = STATE_MENU
 
 
     def draw_scoreboard(self):
@@ -2272,9 +2437,14 @@ class Game:
                 self.handle_settings_click(mx, my)
 
     def handle_settings_click(self, mx, my):
-        global BASE_SPEED, NINA_ACTION_TIME_NEAT_TO_MESSY, PHILIPP_ACTION_TIME_MESSY_TO_NEAT
+        global BASE_SPEED
+        global NINA_ACTION_TIME_NEAT_TO_MESSY, PHILIPP_ACTION_TIME_MESSY_TO_NEAT
         global BAR_INCREASE_PER_ACTION, BAR_INCREASE_PER_SEC_NINA_BORED, BAR_INCREASE_PER_SEC_PHIL_HUNGRY
-        global BAR_MAX, SPECIAL_REQUIRED_STREAK, SPEEDUP_FREQUENCY
+        global BAR_MAX, SPECIAL_REQUIRED_STREAK
+        global SPEEDUP_FREQUENCY, SPEEDUP_DURATION
+        global ABFUCKEN_DURATION, ABFUCKEN_COOLDOWN, ABFUCKEN_DISTANCE_THRESHOLD, ABFUCKEN_STUN_DURATION
+        global ACTION_AREA_ALPHA
+
 
 
         # Geometrie exakt wie in draw_settings
@@ -2672,7 +2842,15 @@ class Game:
                 # wieder von vorne beginnen -> loop
                 self.abfucken_video_frame_index = 0
 
+    def get_instructions_max_scroll(self):
+        total_height = len(INSTRUCTION_LINES) * INSTRUCTION_LINE_HEIGHT
+        visible_height = WINDOW_HEIGHT - INSTRUCTIONS_BOTTOM_MARGIN - INSTRUCTIONS_START_Y
+        max_scroll = max(0, total_height - visible_height)
+        return float(max_scroll)
 
+    def scroll_instructions(self, delta):
+        max_scroll = self.get_instructions_max_scroll()
+        self.instructions_scroll = max(0.0, min(self.instructions_scroll + delta, max_scroll))
 
 
 
