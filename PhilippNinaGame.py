@@ -4,6 +4,7 @@ import json
 import os
 import random
 import time
+from PIL import Image, ImageSequence
 
 pygame.init()
 
@@ -26,14 +27,17 @@ ICON_READY_COLOR = (0, 200, 0)
 ICON_NOT_READY_COLOR = (200, 50, 50)
 ICON_BORDER_HIGHLIGHT = (255, 255, 0)
 
+# Opacity der farbigen Flächen (0–255), für Programmierer leicht anpassbar
+ACTION_AREA_ALPHA = 200
+
 OBJECT_NEAT_COLOR = (70, 200, 120)
 OBJECT_MESSY_COLOR = (220, 90, 90)
 
 ACTION_BAR_BG = (60, 60, 60)
 ACTION_BAR_FILL = (0, 200, 200)
 
-NINA_COLOR = (255, 140, 200)
-PHILIPP_COLOR = (140, 200, 255)
+NINA_COLOR = (0, 255, 255)
+PHILIPP_COLOR = (255, 0, 255)
 
 HEALTH_BAR_BG = (60, 60, 60)
 NINA_BAR_COLOR_1 = (255, 120, 150)  # Überanstrengung
@@ -41,21 +45,26 @@ NINA_BAR_COLOR_2 = (255, 200, 120)  # Langeweile
 PHILIPP_BAR_COLOR_1 = (120, 180, 255)  # Perfektionismus
 PHILIPP_BAR_COLOR_2 = (140, 255, 140)  # Hunger
 
-HEAD_SIZE = (40, 40)
+HEAD_SIZE = (80, 80)
 PLAYER_SIZE = (28, 40)
+NINA_HEAD_FILE = "nina_head.png"
+PHILIPP_HEAD_FILE = "philipp_head.png"
 
 # Balancing
-BASE_SPEED = 180  # Pixel pro Sekunde
+BASE_SPEED = 250  # Pixel pro Sekunde
+SPEED_SLOWDOWN_FACTOR = 0.5
 NINA_ACTION_TIME_NEAT_TO_MESSY = 5.0
 PHILIPP_ACTION_TIME_MESSY_TO_NEAT = 4.0
 
 # Balken-Maxima
-BAR_MAX = 100.0
-BAR_INCREASE_PER_ACTION = 8.0  # für Überanstrengung/Perfektionismus
-BAR_INCREASE_PER_SEC_NINA_BORED = 2.0
-BAR_INCREASE_PER_SEC_PHIL_HUNGRY = 2.0
+BAR_MAX = 1600.0
+BAR_INCREASE_PER_ACTION = 200.0  # für Überanstrengung/Perfektionismus
+BAR_INCREASE_PER_SEC_NINA_BORED = 30.0
+BAR_INCREASE_PER_SEC_PHIL_HUNGRY = 30.0
 
 SCOREBOARD_FILE = "scoreboard.json"
+SPEEDUP_ICON_FILE = "speedup.png"
+SPEEDUP_ICON_SURFACE = None
 
 # Sonderaktionen Guitar-Hero-Style
 SPECIAL_REQUIRED_STREAK = 10
@@ -129,8 +138,8 @@ OBJECT_SYMBOLS = {
 SETTINGS_DEFINITIONS = [
     # name, label, min, max, step, is_int
     ("BASE_SPEED", "Spieler-Geschwindigkeit", 60, 600, 20, True),
-    ("NINA_ACTION_TIME_NEAT_TO_MESSY", "Nina Aktionsdauer (s)", 1.0, 10.0, 0.5, False),
-    ("PHILIPP_ACTION_TIME_MESSY_TO_NEAT", "Philipp Aktionsdauer (s)", 1.0, 10.0, 0.5, False),
+    ("NINA_ACTION_TIME_NEAT_TO_MESSY", "Nina Aktionsdauer (s)", 0.5, 10.0, 0.5, False),
+    ("PHILIPP_ACTION_TIME_MESSY_TO_NEAT", "Philipp Aktionsdauer (s)", 0.5, 10.0, 0.5, False),
     ("BAR_INCREASE_PER_ACTION", "Balken + pro Aktion", 1.0, 20.0, 1.0, False),
     ("BAR_INCREASE_PER_SEC_NINA_BORED", "Nina Langeweile pro Sekunde", 0.5, 10.0, 0.5, False),
     ("BAR_INCREASE_PER_SEC_PHIL_HUNGRY", "Philipp Hunger pro Sekunde", 0.5, 10.0, 0.5, False),
@@ -189,11 +198,117 @@ ROOM_BACKGROUND_FILES = {
     "Bad": "bad_bg.png",
 }
 
+SPECIAL_ICON_SUBDIR = "special_icons"
+SPECIAL_ICON_FILES = {
+    # Dateinamen kannst du frei anpassen
+    "chillen": "special_chillen.png",
+    "instagram": "special_instagram.png",
+    "programmieren": "special_programmieren.png",
+    "essen": "special_essen.png",
+    "abfucken": "special_abfucken.png",  # NEU
+}
+
+SPECIAL_ICON_SURFACES = {}
+
+SPECIAL_VIDEO_SUBDIR = "special_videos"
+
+SPECIAL_VIDEO_GIF_FILES = {
+    "chillen": "chillen.gif",
+    "instagram": "instagram.gif",
+    "programmieren": "programmieren.gif",
+    "essen": "essen.gif",
+    "abfucken": "abfucken.gif",  # NEU
+}
+
+# Zerlegte GIFs: Frames + Dauer pro Frame (Sekunden)
+SPECIAL_VIDEO_FRAMES = {}
+SPECIAL_VIDEO_DURATIONS = {}
+DEFAULT_GIF_FRAME_DURATION = 0.08  # Fallback: 80 ms pro Frame
+
+
 OBJECT_ICON_SURFACES = {}
 ROOM_BACKGROUND_SURFACES = {}
+
+ABFUCKEN_DURATION = 5.0          # Dauer des Abfucken-Duells in Sekunden
+ABFUCKEN_COOLDOWN = 30.0         # Cooldown zwischen zwei Abfucken-Sessions
+ABFUCKEN_DISTANCE_THRESHOLD = 120  # max. Abstand zwischen Spielern, um Abfucken starten zu können
+ABFUCKEN_STUN_DURATION = 10.0    # Dauer der Bewegungssperre für den Verlierer
 # endregion
 
 # region Helpers
+def create_oval_masked_head(image, size):
+    """
+    Nimmt ein beliebiges Bild (Surface) und liefert ein auf 'size'
+    skaliertes, OVAL ausgeschnittenes Kopf-Bild (Surface mit Alpha).
+    """
+    w, h = size
+
+    # Bild passend skalieren (Seitenverhältnis beibehalten)
+    iw, ih = image.get_size()
+    scale = min(w / iw, h / ih)
+    new_size = (max(1, int(iw * scale)), max(1, int(ih * scale)))
+    scaled = pygame.transform.smoothscale(image, new_size)
+
+    # Ziel-Surface mit Transparenz
+    temp = pygame.Surface((w, h), pygame.SRCALPHA)
+
+    # Skaliertes Bild zentriert auf das Ziel-Surface blitten
+    scaled_rect = scaled.get_rect(center=(w // 2, h // 2))
+    temp.blit(scaled, scaled_rect.topleft)
+
+    # Elliptische Maske in gleicher Größe erzeugen
+    mask = pygame.Surface((w, h), pygame.SRCALPHA)
+    pygame.draw.ellipse(mask, (255, 255, 255, 255), mask.get_rect())
+
+    # Maske anwenden: alles außerhalb der Ellipse wird transparent
+    temp.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+
+    return temp
+
+
+def load_gif_frames(path):
+    """Lädt ein GIF und gibt (frames, durations) zurück.
+
+    frames: Liste von pygame.Surface
+    durations: Liste von Sekunden pro Frame
+    """
+    frames = []
+    durations = []
+
+    try:
+        pil_img = Image.open(path)
+    except Exception as e:
+        print(f"[ERROR] GIF konnte nicht geöffnet werden: {path} ({e})")
+        return frames, durations
+
+    is_animated = getattr(pil_img, "is_animated", False)
+    if is_animated:
+        # Alle Frames durchgehen
+        for frame in ImageSequence.Iterator(pil_img):
+            frame_rgba = frame.convert("RGBA")
+            mode = frame_rgba.mode
+            size = frame_rgba.size
+            data = frame_rgba.tobytes()
+            surf = pygame.image.fromstring(data, size, mode).convert_alpha()
+            frames.append(surf)
+
+            # Dauer pro Frame in ms (GIF-Metadaten) -> Sekunden
+            dur_ms = frame.info.get("duration", int(DEFAULT_GIF_FRAME_DURATION * 1000))
+            dur = max(0.01, dur_ms / 1000.0)  # nie 0
+            durations.append(dur)
+    else:
+        # Nicht-animiertes Bild als „1-Frame-GIF“
+        frame_rgba = pil_img.convert("RGBA")
+        mode = frame_rgba.mode
+        size = frame_rgba.size
+        data = frame_rgba.tobytes()
+        surf = pygame.image.fromstring(data, size, mode).convert_alpha()
+        frames.append(surf)
+        durations.append(DEFAULT_GIF_FRAME_DURATION)
+
+    return frames, durations
+
+
 def load_scoreboard():
     if not os.path.exists(SCOREBOARD_FILE):
         return []
@@ -226,17 +341,29 @@ class SpeedUpPickup:
         self.rect = pygame.Rect(rect)
 
     def draw(self, surface):
-        # Auffälliger Kreis mit Blitz-Symbol
         center = self.rect.center
         radius = min(self.rect.width, self.rect.height) // 2
+
+        # Gelber Kreis als Hintergrund für bessere Sichtbarkeit
         pygame.draw.circle(surface, (255, 215, 0), center, radius)
         pygame.draw.circle(surface, (255, 255, 255), center, radius, 2)
 
-        # Blitz / Pfeil
-        font = pygame.font.SysFont(FONT_NAME, 20, bold=True)
-        txt_surf = font.render("⚡", True, (0, 0, 0))
-        txt_rect = txt_surf.get_rect(center=center)
-        surface.blit(txt_surf, txt_rect)
+        if SPEEDUP_ICON_SURFACE is not None:
+            max_w = self.rect.width - 6
+            max_h = self.rect.height - 6
+            iw, ih = SPEEDUP_ICON_SURFACE.get_size()
+            scale = min(max_w / iw, max_h / ih, 1.0)
+            new_size = (int(iw * scale), int(ih * scale))
+            icon_scaled = pygame.transform.smoothscale(SPEEDUP_ICON_SURFACE, new_size)
+            icon_rect = icon_scaled.get_rect(center=center)
+            surface.blit(icon_scaled, icon_rect)
+        else:
+            # Fallback: Blitz-Symbol, falls kein Bild vorhanden
+            font = pygame.font.SysFont(FONT_NAME, 20, bold=True)
+            txt_surf = font.render("⚡", True, (0, 0, 0))
+            txt_rect = txt_surf.get_rect(center=center)
+            surface.blit(txt_surf, txt_rect)
+
 
 
 class InteractiveObject:
@@ -254,13 +381,28 @@ class InteractiveObject:
         self.symbol = OBJECT_SYMBOLS.get(name, "?")
 
     def draw(self, surface):
-        # Hintergrund des Objekts
+        # Objektkörper mit einstellbarer Opacity
         color = OBJECT_NEAT_COLOR if self.is_neat else OBJECT_MESSY_COLOR
-        pygame.draw.rect(surface, color, self.rect, border_radius=5)
 
-        # Rahmen
+        # Alpha-Surface für die farbige Fläche
+        tmp = pygame.Surface(self.rect.size, pygame.SRCALPHA)
+        pygame.draw.rect(
+            tmp,
+            (color[0], color[1], color[2], ACTION_AREA_ALPHA),
+            tmp.get_rect(),
+            border_radius=5,
+        )
+        surface.blit(tmp, self.rect.topleft)
+
+        # Rahmen ohne Alpha (damit er klar bleibt)
         inner = self.rect.inflate(-4, -4)
-        pygame.draw.rect(surface, (color[0] - 20, color[1] - 20, color[2] - 20), inner, 2, border_radius=5)
+        pygame.draw.rect(
+            surface,
+            (color[0] - 20, color[1] - 20, color[2] - 20),
+            inner,
+            2,
+            border_radius=5,
+        )
 
         # Optional: Icon-Bild zentriert im Rechteck
         icon_surf = OBJECT_ICON_SURFACES.get(self.name)
@@ -274,9 +416,21 @@ class InteractiveObject:
             icon_rect = icon_scaled.get_rect(center=self.rect.center)
             surface.blit(icon_scaled, icon_rect)
 
-        # Zustandssymbol (rot/grün) über dem Objekt
+        # Zustandssymbol (rot/grün) über dem Objekt, ebenfalls mit Opacity
         color_icon = (0, 220, 0) if self.is_neat else (220, 40, 40)
-        pygame.draw.circle(surface, color_icon, self.icon_pos, self.icon_radius)
+        radius = self.icon_radius
+        icon_size = radius * 2 + 4
+        icon_surf = pygame.Surface((icon_size, icon_size), pygame.SRCALPHA)
+        pygame.draw.circle(
+            icon_surf,
+            (color_icon[0], color_icon[1], color_icon[2], ACTION_AREA_ALPHA),
+            (icon_size // 2, icon_size // 2),
+            radius,
+        )
+        surface.blit(
+            icon_surf,
+            (self.icon_pos[0] - icon_size // 2, self.icon_pos[1] - icon_size // 2),
+        )
 
     def draw_icon_highlight(self, surface):
         # Leuchtender Rand
@@ -363,6 +517,9 @@ class Player:
         self.key_scheme = key_scheme
         self.speed = BASE_SPEED
 
+        # Bild für den Kopf (wird von außen gesetzt)
+        self.head_image = None
+
         # Kopf-Bereich für späteres Bild
         self.head_rect = pygame.Rect(0, 0, HEAD_SIZE[0], HEAD_SIZE[1])
 
@@ -419,6 +576,31 @@ class Player:
         self.speed_boost_remaining = 0.0
         self.speed_boost_total = 0.0
 
+        # Abfucken-Animation (wird global über Game gesteuert, aber Player hält Zähler)
+        self.abfucken_win_phrases = [
+            "Haha, ich hab dich abgefuckt!",
+            "Schon wieder gewonnen!",
+            "Nice, Abfucken-Sieg!",
+        ] if self.is_nina else [
+            "Sauber, Abfucken gewonnen!",
+            "Easy Win.",
+            "Das war klar!",
+        ]
+
+        self.abfucken_lose_phrases = [
+            "Uff, diesmal verloren...",
+            "Okay, das merke ich mir.",
+            "Schon wieder verloren, oh no.",
+        ] if self.is_nina else [
+            "Was?! Wie konnte ich verlieren?",
+            "Okay, das sitzt.",
+            "Nächstes Mal gewinne ich.",
+        ]
+
+        # Stun nach verlorenen Abfucken
+        self.stun_remaining = 0.0
+
+
         # Spezielle Sätze pro Sonderaktion
         self.special_phrases = {
             "chillen": [
@@ -443,16 +625,29 @@ class Player:
             ],
         }
 
+        # Sonderaktion-Ziel (Objekt, über dem Video/Icon gezeigt werden kann)
+        self.special_target_object = None
 
-    def start_special_action(self, special_type):
+        self.special_video_time = 0.0
+        self.special_video_frame_index = 0
+
+    def start_special_action(self, special_type, target_object=None):
         self.special_active = True
         self.special_type = special_type
         self.special_pattern = SpecialActionPattern()
+        self.special_target_object = target_object
+
+        # GIF-Animation zurücksetzen
+        self.special_video_time = 0.0
+        self.special_video_frame_index = 0
 
     def cancel_special_action(self):
         self.special_active = False
         self.special_type = None
         self.special_pattern = None
+        self.special_target_object = None
+        self.special_video_time = 0.0
+        self.special_video_frame_index = 0
 
     def update_special_action(self, dt, is_action_pressed):
         if not self.special_active or self.special_pattern is None:
@@ -479,7 +674,7 @@ class Player:
 
     def update(self, dt, keys, walls):
         # Kopfposition updaten
-        self.head_rect.midbottom = self.rect.midtop
+        self.head_rect.midbottom = (self.rect.centerx, self.rect.top - 10)
 
         # Sprechblasen
         if self.phrase_timer > 0:
@@ -490,6 +685,15 @@ class Player:
 
         # Speed-Up Timer
         self.update_speed_boost(dt)
+
+        # Stun nach verlorenem Abfucken: keine Bewegung
+        if self.stun_remaining > 0:
+            self.stun_remaining -= dt
+            if self.stun_remaining < 0:
+                self.stun_remaining = 0.0
+            # keine Bewegung möglich, aber Sprechblasen/GIFs etc. laufen weiter
+            return
+
 
         if self.special_active:
             # während Sonderaktion keine Bewegung
@@ -521,10 +725,10 @@ class Player:
         # Malus durch volle Balken
         if self.is_nina and self.bar1_value >= BAR_MAX:
             # Überanstrengung -> 20% Speed
-            current_speed *= 0.2
+            current_speed *= SPEED_SLOWDOWN_FACTOR
         if (not self.is_nina) and self.bar2_value >= BAR_MAX:
             # Hunger -> 20% Speed
-            current_speed *= 0.2
+            current_speed *= SPEED_SLOWDOWN_FACTOR
 
         dx = vx * current_speed * dt
         dy = vy * current_speed * dt
@@ -549,9 +753,19 @@ class Player:
     def draw(self, surface):
         # Körper
         pygame.draw.rect(surface, self.color, self.rect, border_radius=8)
-        # Kopf (für Bilderswap)
-        pygame.draw.rect(surface, (230, 230, 230), self.head_rect, border_radius=6)
-        pygame.draw.rect(surface, (150, 150, 150), self.head_rect, 2, border_radius=6)
+
+        # Kopf (Bild, falls vorhanden, sonst Platzhalter), Bild ist bereits oval maskiert
+        if self.head_image is not None:
+            # Kopfbild ist bereits auf HEAD_SIZE skaliert und oval ausgeschnitten
+            surface.blit(self.head_image, self.head_rect.topleft)
+        else:
+            # grauer Platzhalter-Kopf
+            pygame.draw.ellipse(surface, (230, 230, 230), self.head_rect)
+            pygame.draw.ellipse(surface, (150, 150, 150), self.head_rect, 2)
+
+        # Ovale Kontur um den Kopf (auch für Bild)
+        pygame.draw.ellipse(surface, (50, 50, 50), self.head_rect, 2)
+
 
         # Name
         draw_text(surface, self.name, 14, TEXT_COLOR, self.rect.centerx, self.rect.bottom + 2, "midtop")
@@ -647,6 +861,24 @@ class Player:
         fill_rect = pygame.Rect(inner.left, inner.top, fill_width, inner.height)
         pygame.draw.rect(surface, (255, 215, 0), fill_rect, border_radius=4)  # Gold/Speed-Farbe
 
+    def draw_stun_bar(self, surface):
+        if self.stun_remaining <= 0:
+            return
+
+        ratio = self.stun_remaining / ABFUCKEN_STUN_DURATION
+        ratio = max(0.0, min(1.0, ratio))
+
+        w = 120
+        h = 6
+        rect = pygame.Rect(0, 0, w, h)
+        # etwas über dem Spieler (über dem Aktions-/Speed-Balken)
+        rect.midbottom = (self.rect.centerx, self.rect.top - 22)
+
+        pygame.draw.rect(surface, (30, 0, 0), rect, border_radius=4)
+        inner = rect.inflate(-2, -2)
+        fill_width = int(inner.width * ratio)
+        fill_rect = pygame.Rect(inner.left, inner.top, fill_width, inner.height)
+        pygame.draw.rect(surface, (220, 40, 40), fill_rect, border_radius=4)
 
     def process_special_input(self, direction):
         """
@@ -680,6 +912,43 @@ class Player:
             if self.speed_boost_remaining < 0:
                 self.speed_boost_remaining = 0.0
 
+    def update_special_video(self, dt):
+        """Aktualisiert GIF-Animation für normale Sonderaktionen (nicht Abfucken)."""
+        if self.special_type == "abfucken":
+            # Abfucken-Video wird global über Game gesteuert
+            return
+
+        if not self.special_active or not self.special_type:
+            return
+
+        frames = SPECIAL_VIDEO_FRAMES.get(self.special_type)
+        durations = SPECIAL_VIDEO_DURATIONS.get(self.special_type)
+        if not frames or not durations:
+            return
+
+        # Frame-Index sicher halten
+        if self.special_video_frame_index >= len(frames):
+            self.special_video_frame_index = 0
+
+        self.special_video_time += dt
+
+        # dt kann > Frame-Dauer sein -> ggf. mehrere Frames weiterspringen
+        while self.special_video_time >= durations[self.special_video_frame_index]:
+            self.special_video_time -= durations[self.special_video_frame_index]
+            self.special_video_frame_index = (self.special_video_frame_index + 1) % len(frames)
+
+    def trigger_abfucken_win(self):
+        if not self.abfucken_win_phrases:
+            return
+        self.current_phrase = random.choice(self.abfucken_win_phrases)
+        self.phrase_timer = 3.0
+
+    def trigger_abfucken_lose(self):
+        if not self.abfucken_lose_phrases:
+            return
+        self.current_phrase = random.choice(self.abfucken_lose_phrases)
+        self.phrase_timer = 3.0
+
 
 class Game:
     def __init__(self):
@@ -693,10 +962,10 @@ class Game:
         pygame.display.set_caption("Alltag von Philipp & Nina")
         self.clock = pygame.time.Clock()
 
-        # Assets laden (Icons, Raumhintergründe)
+        # Assets laden (Icons, Raumhintergründe, Sonderaktionen)
         self.load_icon_images()
         self.load_room_backgrounds()
-
+        self.load_special_assets()
         self.game_state = STATE_MENU
 
         # Menu
@@ -724,6 +993,17 @@ class Game:
 
         self.start_time = None
         self.end_time = None
+
+        # Abfucken-Mechanik
+        self.abfucken_active = False
+        self.abfucken_time_remaining = 0.0
+        self.abfucken_cooldown_remaining = ABFUCKEN_COOLDOWN  # direkt nach Start 30s Cooldown
+        self.abfucken_hits_nina = 0
+        self.abfucken_hits_philipp = 0
+
+        # Abfucken-Video (global, nur einmal abspielen)
+        self.abfucken_video_time = 0.0
+        self.abfucken_video_frame_index = 0
 
         # Balken-Zeitverlauf
         self.last_time_update = time.time()
@@ -863,6 +1143,13 @@ class Game:
             is_nina=False,
         )
 
+        # Kopf-Bilder laden und Spielern zuweisen
+        nina_head_img, phil_head_img = self.load_head_images()
+        if nina_head_img is not None:
+            self.player_nina.head_image = nina_head_img
+        if phil_head_img is not None:
+            self.player_philipp.head_image = phil_head_img
+
         self.start_time = time.time()
         self.end_time = None
 
@@ -873,6 +1160,16 @@ class Game:
         self.speedups = []
         self.schedule_next_speedup()
 
+        # Abfucken zurücksetzen
+        self.abfucken_active = False
+        self.abfucken_time_remaining = 0.0
+        self.abfucken_cooldown_remaining = ABFUCKEN_COOLDOWN  # direkt nach Start 30s Cooldown
+        self.abfucken_hits_nina = 0
+        self.abfucken_hits_philipp = 0
+
+        # Abfucken-Video zurücksetzen
+        self.abfucken_video_time = 0.0
+        self.abfucken_video_frame_index = 0
 
     def create_walls(self):
         self.walls = []
@@ -1035,44 +1332,44 @@ class Game:
             self.interactive_objects.append(InteractiveObject(room, name, rect, initial_neat=True))
 
         # Küche
-        add_obj("Küche", "Kochfeld", 0.1, 0.1, 70, 40)
-        add_obj("Küche", "Küchenschrank", 0.6, 0.1, 90, 40)
-        add_obj("Küche", "Küchentisch", 0.3, 0.5, 100, 60)
-        add_obj("Küche", "Spülbecken", 0.15, 0.7, 80, 40)  # extra
+        add_obj("Küche", "Kochfeld", 0.08, 0.21, 50, 50)
+        add_obj("Küche", "Kühlschrank", 0.81, 0.2, 50, 50)
+        add_obj("Küche", "Küchentisch", 0.43, 0.57, 50, 50)
+        add_obj("Küche", "Spülbecken", 0.48, 0.19, 50, 50)  # extra
 
         # Flur
-        add_obj("Flur", "Schuhregal", 0.2, 0.1, 80, 40)
-        add_obj("Flur", "Garderobe", 0.6, 0.1, 80, 40)
-        add_obj("Flur", "Ablage", 0.4, 0.6, 80, 40)       # extra
+        add_obj("Flur", "Schuhregal", 0.2, 0.1, 50, 50)
+        add_obj("Flur", "Garderobe", 0.6, 0.1, 50, 50)
+        add_obj("Flur", "Ablage", 0.4, 0.6, 50, 50)       # extra
 
         # Arbeitszimmer
-        add_obj("Arbeitszimmer", "Schreibtisch", 0.1, 0.2, 110, 50)
-        add_obj("Arbeitszimmer", "Regale", 0.6, 0.1, 80, 60)
-        add_obj("Arbeitszimmer", "Papierstapel", 0.3, 0.6, 70, 40)  # extra
+        add_obj("Arbeitszimmer", "Schreibtisch", 0.1, 0.2, 50, 50)
+        add_obj("Arbeitszimmer", "Regale", 0.6, 0.1, 50, 50)
+        add_obj("Arbeitszimmer", "Papierstapel", 0.3, 0.6, 50, 50)  # extra
 
         # Schlafzimmer
-        add_obj("Schlafzimmer", "Bett", 0.1, 0.4, 140, 70)
-        add_obj("Schlafzimmer", "Schrank", 0.65, 0.1, 80, 60)
-        add_obj("Schlafzimmer", "Klamotten auf Sessel", 0.4, 0.7, 80, 50)
-        add_obj("Schlafzimmer", "Nachttisch", 0.65, 0.6, 60, 40)  # extra
+        add_obj("Schlafzimmer", "Bett", 0.1, 0.4, 50, 50)
+        add_obj("Schlafzimmer", "Schrank", 0.65, 0.1, 50, 50)
+        add_obj("Schlafzimmer", "Klamotten auf Sessel", 0.4, 0.7, 50, 50)
+        add_obj("Schlafzimmer", "Nachttisch", 0.65, 0.6, 50, 50)  # extra
 
         # Bad
-        add_obj("Bad", "Klamotten auf Mülleimer", 0.2, 0.1, 70, 40)
-        add_obj("Bad", "Badschrank", 0.6, 0.1, 80, 50)
-        add_obj("Bad", "Dusche", 0.3, 0.5, 100, 70)
-        add_obj("Bad", "Waschbecken", 0.2, 0.7, 80, 40)  # extra
+        add_obj("Bad", "Klamotten auf Mülleimer", 0.2, 0.1, 50, 50)
+        add_obj("Bad", "Badschrank", 0.6, 0.1, 50, 50)
+        add_obj("Bad", "Dusche", 0.3, 0.5, 50, 50)
+        add_obj("Bad", "Waschbecken", 0.2, 0.7, 50, 50)  # extra
 
         # Wohnzimmer
-        add_obj("Wohnzimmer", "Couch", 0.1, 0.4, 130, 60)
-        add_obj("Wohnzimmer", "Wohnzimmertisch", 0.4, 0.6, 90, 50)
-        add_obj("Wohnzimmer", "Wohnzimmerregale", 0.65, 0.1, 90, 60)
-        add_obj("Wohnzimmer", "TV-Bank", 0.2, 0.1, 90, 40)  # extra
+        add_obj("Wohnzimmer", "Couch", 0.1, 0.4, 50, 50)
+        add_obj("Wohnzimmer", "Wohnzimmertisch", 0.4, 0.6, 50, 50)
+        add_obj("Wohnzimmer", "Wohnzimmerregale", 0.65, 0.1, 50, 50)
+        add_obj("Wohnzimmer", "TV-Bank", 0.2, 0.1, 50, 50)  # extra
 
         # Sportzimmer
-        add_obj("Sportzimmer", "Hantelbank", 0.2, 0.5, 110, 50)
-        add_obj("Sportzimmer", "Yoga-Matten", 0.6, 0.5, 90, 40)
-        add_obj("Sportzimmer", "Sportregal", 0.6, 0.1, 80, 50)
-        add_obj("Sportzimmer", "Boxsack", 0.2, 0.1, 60, 60)  # extra
+        add_obj("Sportzimmer", "Hantelbank", 0.2, 0.5, 50, 50)
+        add_obj("Sportzimmer", "Yoga-Matten", 0.6, 0.5, 50, 50)
+        add_obj("Sportzimmer", "Sportregal", 0.6, 0.1, 50, 50)
+        add_obj("Sportzimmer", "Boxsack", 0.2, 0.1, 50, 50)  # extra
 
     def apply_initial_messy(self, ratio):
         total = len(self.interactive_objects)
@@ -1353,23 +1650,44 @@ class Game:
 
         for event in pygame.event.get():
             self.handle_quit(event)
+
             if event.type == pygame.KEYDOWN:
-                # Sonderaktionen-Eingabe (Pfeilketten)
+                # 1) Wenn Abfucken aktiv: nur Hits zählen, keine anderen Aktionen
+                if self.abfucken_active:
+                    if event.key == pygame.K_SPACE:      # Nina Aktionstaste
+                        self.abfucken_hits_nina += 1
+                    elif event.key == pygame.K_RETURN:   # Philipp Aktionstaste
+                        self.abfucken_hits_philipp += 1
+                    # keine weitere Verarbeitung dieses KEYDOWN
+                    continue
+
+                # 2) Abfucken starten, falls möglich
+                can_start_abfucken = (
+                    not self.abfucken_active
+                    and self.abfucken_cooldown_remaining <= 0
+                    and self.players_are_close_for_abfucken()
+                )
+
+                if can_start_abfucken and event.key in (pygame.K_SPACE, pygame.K_RETURN):
+                    self.start_abfucken()
+                    # dieser Tastendruck dient nur zum Start, keine anderen Effekte
+                    continue
+
+                # 3) Sonderaktionen-Eingabe (Pfeilketten) nur, wenn kein Abfucken läuft
                 self.handle_special_input_key(event.key)
 
-        # Spieler-Update (Bewegung)
+        # Spieler-Update (Bewegung) – wird in Player.update bei special_active oder stun geblockt
         self.player_nina.update(dt, keys, self.walls)
         self.player_philipp.update(dt, keys, self.walls)
 
-        # Objektaktionen & Sonderaktionen starten
-        self.handle_object_actions(dt, keys)
+        # Objektaktionen & Sonderaktionen starten – aber nur, wenn kein Abfucken läuft
+        if not self.abfucken_active:
+            self.handle_object_actions(dt, keys)
 
         # Balken tick (Langeweile, Hunger)
         now = time.time()
         dtt = now - self.last_time_update
         self.last_time_update = now
-
-        # Nina – Langeweile
         prev_nina_bar2 = self.player_nina.bar2_value
         self.player_nina.bar2_value = min(
             BAR_MAX,
@@ -1378,7 +1696,6 @@ class Game:
         if prev_nina_bar2 < BAR_MAX <= self.player_nina.bar2_value:
             self.player_nina.on_bar_full(2)
 
-        # Philipp – Hunger
         prev_phil_bar2 = self.player_philipp.bar2_value
         self.player_philipp.bar2_value = min(
             BAR_MAX,
@@ -1386,7 +1703,6 @@ class Game:
         )
         if prev_phil_bar2 < BAR_MAX <= self.player_philipp.bar2_value:
             self.player_philipp.on_bar_full(2)
-
 
         # Check Game Over
         if all(obj.is_neat for obj in self.interactive_objects):
@@ -1462,22 +1778,22 @@ class Game:
             if player.bar1_value >= BAR_MAX:
                 couch = self.get_object_by_name("Couch")
                 if couch and self.is_player_near_object(player, couch):
-                    player.start_special_action("chillen")
+                    player.start_special_action("chillen", couch)
             elif player.bar2_value >= BAR_MAX:
                 bett = self.get_object_by_name("Bett")
                 if bett and self.is_player_near_object(player, bett):
-                    player.start_special_action("instagram")
+                    player.start_special_action("instagram", bett)
         else:
             # Perfektionismus -> Programmieren am Schreibtisch
             # Hunger -> Essen am Kochfeld/Herd
             if player.bar1_value >= BAR_MAX:
                 desk = self.get_object_by_name("Schreibtisch")
                 if desk and self.is_player_near_object(player, desk):
-                    player.start_special_action("programmieren")
+                    player.start_special_action("programmieren", desk)
             elif player.bar2_value >= BAR_MAX:
                 herd = self.get_object_by_name("Kochfeld")
                 if herd and self.is_player_near_object(player, herd):
-                    player.start_special_action("essen")
+                    player.start_special_action("essen", herd)
 
     def get_object_by_name(self, name):
         for obj in self.interactive_objects:
@@ -1504,6 +1820,24 @@ class Game:
                     player.apply_speed_boost(SPEEDUP_DURATION)
                     self.speedups.remove(speedup)
 
+        # Abfucken-Cooldown runterzählen
+        if self.abfucken_cooldown_remaining > 0:
+            self.abfucken_cooldown_remaining -= dt
+            if self.abfucken_cooldown_remaining < 0:
+                self.abfucken_cooldown_remaining = 0.0
+
+        # Laufendes Abfucken herunterzählen
+        if self.abfucken_active:
+            self.abfucken_time_remaining -= dt
+            if self.abfucken_time_remaining <= 0:
+                self.finish_abfucken()
+
+            # Abfucken-Video aktualisieren
+            self.update_abfucken_video(dt)
+
+        # GIF-Animation der Sonderaktionen aktualisieren
+        self.player_nina.update_special_video(dt)
+        self.player_philipp.update_special_video(dt)
 
     def draw_rooms(self):
         for name, rect in self.rooms.items():
@@ -1513,24 +1847,26 @@ class Game:
             # Raumhintergrund-Bild (optional)
             bg_surf = ROOM_BACKGROUND_SURFACES.get(name)
             if bg_surf is not None:
-                # auf Raumgröße skalieren
                 scaled = pygame.transform.smoothscale(bg_surf, (rect.width, rect.height))
                 self.screen.blit(scaled, rect.topleft)
 
             # Rahmen
             pygame.draw.rect(self.screen, (80, 80, 90), rect, 2)
 
-            # Raumname: größer, fett, etwas weiter nach unten
+            # Raumname: größer, fett, mit schwarzem Schatten
             font = pygame.font.SysFont(FONT_NAME, 22, bold=True)
-            txt_surf = font.render(name, True, (230, 230, 240))
+
+            # eigentlicher Text
+            txt_surf = font.render(name, True, (230, 230, 240), (80, 80, 80))
             txt_rect = txt_surf.get_rect()
             txt_rect.midtop = (rect.centerx, rect.top + 16)
+
             self.screen.blit(txt_surf, txt_rect)
 
     def draw_walls_and_doors(self):
         # Wände
         for w in self.walls:
-            pygame.draw.rect(self.screen, (100, 100, 110), w)
+            pygame.draw.rect(self.screen, (50, 50, 50), w)
 
     def draw_sidebar(self):
         sidebar_rect = pygame.Rect(0, 0, SIDEBAR_WIDTH, WINDOW_HEIGHT)
@@ -1605,40 +1941,57 @@ class Game:
         else:
             pygame.draw.rect(self.screen, color, fill_rect, border_radius=4)
 
-        draw_text(self.screen, label, 14, (220, 220, 220), rect.left, rect.top - 14, "topleft")
-
+        draw_text(self.screen, label, 14, (220, 220, 220), rect.left, rect.top - 18, "topleft")
 
     def draw_special_icons(self):
-        # Icons für Sonderaktionen, nur wenn jeweiliger Balken voll
-        # Nina: Chillen (Wohnzimmer), Instagram (Schlafzimmer)
-        # Philipp: Programmieren (Arbeitszimmer), Essen (Küche)
-        icon_size = 18
+        # Blink-Phase
+        t = pygame.time.get_ticks() / 250.0
+        phase = int(t) % 2
+        alpha = 255 if phase == 0 else 80
 
-        def draw_icon_at(obj, color, text):
-            x, y = obj.icon_pos
-            rect = pygame.Rect(0, 0, icon_size, icon_size)
-            rect.center = (x, y - 12)
-            pygame.draw.rect(self.screen, color, rect, border_radius=4)
-            pygame.draw.rect(self.screen, (255, 255, 255), rect, 1, border_radius=4)
-            draw_text(self.screen, text, 12, (0, 0, 0), rect.centerx, rect.centery, "center")
+        def draw_special_icon_at(obj, action_key):
+            icon_surf = SPECIAL_ICON_SURFACES.get(action_key)
+            if icon_surf is not None:
+                # etwas skalieren
+                max_size = 32
+                iw, ih = icon_surf.get_size()
+                scale = min(max_size / iw, max_size / ih, 1.0)
+                new_size = (int(iw * scale), int(ih * scale))
+                scaled = pygame.transform.smoothscale(icon_surf, new_size)
+                surf = scaled.copy()
+                surf.set_alpha(alpha)
 
+                rect = surf.get_rect()
+                # über dem Objekt
+                rect.midbottom = (obj.rect.centerx, obj.rect.top - 6)
+                self.screen.blit(surf, rect)
+            else:
+                # Fallback: kleines blinkendes Quadrat, falls kein Icon vorhanden
+                rect = pygame.Rect(0, 0, 18, 18)
+                rect.center = (obj.rect.centerx, obj.rect.top - 12)
+                color = (255, 200, 0) if phase == 0 else (150, 100, 0)
+                pygame.draw.rect(self.screen, color, rect, border_radius=4)
+                pygame.draw.rect(self.screen, (255, 255, 255), rect, 2, border_radius=4)
+
+        # Nina: Chillen / Instagram
         if self.player_nina.bar1_value >= BAR_MAX:
             couch = self.get_object_by_name("Couch")
             if couch:
-                draw_icon_at(couch, (255, 180, 200), "C")
+                draw_special_icon_at(couch, "chillen")
         if self.player_nina.bar2_value >= BAR_MAX:
             bett = self.get_object_by_name("Bett")
             if bett:
-                draw_icon_at(bett, (255, 220, 180), "I")
+                draw_special_icon_at(bett, "instagram")
 
+        # Philipp: Programmieren / Essen
         if self.player_philipp.bar1_value >= BAR_MAX:
             desk = self.get_object_by_name("Schreibtisch")
             if desk:
-                draw_icon_at(desk, (180, 200, 255), "P")
+                draw_special_icon_at(desk, "programmieren")
         if self.player_philipp.bar2_value >= BAR_MAX:
             herd = self.get_object_by_name("Kochfeld")
             if herd:
-                draw_icon_at(herd, (200, 255, 200), "E")
+                draw_special_icon_at(herd, "essen")
 
     def draw_interactive_icons_highlight(self):
         # Leuchtende Ringe um Icons, wenn Spieler nahe und Zustand passend
@@ -1680,6 +2033,9 @@ class Game:
         self.draw_interactive_icons_highlight()
         self.draw_special_icons()
 
+        # Abfucken-Bereit-Icons
+        self.draw_abfucken_ready_icons()
+
         # Spieler
         self.player_nina.draw(self.screen)
         self.player_philipp.draw(self.screen)
@@ -1692,17 +2048,27 @@ class Game:
         self.player_nina.draw_speed_boost_bar(self.screen)
         self.player_philipp.draw_speed_boost_bar(self.screen)
 
-        # Spezialaktionen UI
+        # Stun-Balken nach Abfucken
+        self.player_nina.draw_stun_bar(self.screen)
+        self.player_philipp.draw_stun_bar(self.screen)
+
+        # Spezialaktionen UI (Pfeilkette)
         if self.player_nina.special_active and self.player_nina.special_pattern:
             self.player_nina.special_pattern.draw(self.screen, self.player_nina.rect.centerx, self.player_nina.rect.top - 70)
 
         if self.player_philipp.special_active and self.player_philipp.special_pattern:
             self.player_philipp.special_pattern.draw(self.screen, self.player_philipp.rect.centerx, self.player_philipp.rect.top - 70)
 
+        # Sonderaktions-Videos (Platzhalter)
+        self.draw_special_videos()
+
+        # Abfucken-Hit-Counter über Spielern
+        self.draw_abfucken_hit_counts()
+
         self.draw_player_bars()
+        self.draw_abfucken_bar()
 
         draw_text(self.screen, "ESC: Zurück ins Menü", 16, (180, 180, 180), WINDOW_WIDTH - 10, WINDOW_HEIGHT - 8, "bottomright")
-
     # --------------
     # GAME OVER
     # --------------
@@ -1787,6 +2153,64 @@ class Game:
             except Exception as e:
                 print(f"Fehler beim Laden des Raum-Backgrounds für {name}: {e}")
 
+    def load_special_assets(self):
+        global SPECIAL_ICON_SURFACES, SPECIAL_VIDEO_SURFACES
+        SPECIAL_ICON_SURFACES = {}
+        SPECIAL_VIDEO_SURFACES = {}
+
+        # Icons für Sonderaktionen
+        icon_dir = os.path.join(ASSET_DIR, SPECIAL_ICON_SUBDIR)
+        if not os.path.isdir(icon_dir):
+            print(f"[WARN] Special-Icon-Verzeichnis existiert nicht: {icon_dir}")
+        else:
+            for key, filename in SPECIAL_ICON_FILES.items():
+                path = os.path.join(icon_dir, filename)
+                if not os.path.exists(path):
+                    print(f"[INFO] Special-Icon-Datei nicht gefunden für '{key}': {path}")
+                    continue
+                try:
+                    img = pygame.image.load(path).convert_alpha()
+                    SPECIAL_ICON_SURFACES[key] = img
+                except Exception as e:
+                    print(f"[ERROR] Fehler bei Special-Icon '{key}': {e} (Pfad: {path})")
+
+        # GIF-Animationen für Sonderaktionen laden
+        global SPECIAL_VIDEO_FRAMES, SPECIAL_VIDEO_DURATIONS
+        SPECIAL_VIDEO_FRAMES = {}
+        SPECIAL_VIDEO_DURATIONS = {}
+
+        video_dir = os.path.join(ASSET_DIR, SPECIAL_VIDEO_SUBDIR)
+        if not os.path.isdir(video_dir):
+            print(f"[WARN] Special-Video-Verzeichnis existiert nicht: {video_dir}")
+        else:
+            for key, filename in SPECIAL_VIDEO_GIF_FILES.items():
+                path = os.path.join(video_dir, filename)
+                if not os.path.exists(path):
+                    print(f"[INFO] Special-Video-GIF nicht gefunden für '{key}': {path}")
+                    continue
+
+                frames, durations = load_gif_frames(path)
+                if not frames:
+                    print(f"[WARN] Keine Frames im Special-Video '{key}' geladen.")
+                    continue
+
+                SPECIAL_VIDEO_FRAMES[key] = frames
+                SPECIAL_VIDEO_DURATIONS[key] = durations
+                print(f"[OK] Special-Video '{key}' geladen: {len(frames)} Frames")
+
+
+        # Speed-Up Icon
+        global SPEEDUP_ICON_SURFACE
+        SPEEDUP_ICON_SURFACE = None
+        speedup_path = os.path.join(ASSET_DIR, ICON_SUBDIR, SPEEDUP_ICON_FILE)
+        if not os.path.exists(speedup_path):
+            print(f"[INFO] Speed-Up-Icon-Datei nicht gefunden: {speedup_path}")
+        else:
+            try:
+                SPEEDUP_ICON_SURFACE = pygame.image.load(speedup_path).convert_alpha()
+            except Exception as e:
+                print(f"[ERROR] Fehler beim Laden des Speed-Up-Icons: {e} (Pfad: {speedup_path})")
+
     def handle_special_input_key(self, key):
         # Nina: WASD -> Pfeilrichtungen
         if self.player_nina and self.player_nina.special_active:
@@ -1836,7 +2260,6 @@ class Game:
                         self.player_philipp.bar2_full_announced = False
                     self.player_philipp.trigger_special_phrase(self.player_philipp.special_type)
                     self.player_philipp.cancel_special_action()
-
 
     def handle_settings_events(self):
         for event in pygame.event.get():
@@ -1971,6 +2394,284 @@ class Game:
             break
 
         self.schedule_next_speedup()
+
+    def draw_special_videos(self):
+        # 1) Abfucken-Video global (einmalig), falls aktiv
+        if self.abfucken_active:
+            frames = SPECIAL_VIDEO_FRAMES.get("abfucken")
+            if frames and self.player_nina and self.player_philipp:
+                frame_index = min(self.abfucken_video_frame_index, len(frames) - 1)
+                surf = frames[frame_index]
+
+                max_w = 260
+                max_h = 160
+                iw, ih = surf.get_size()
+                scale = min(max_w / iw, max_h / ih, 1.0)
+                new_size = (int(iw * scale), int(ih * scale))
+                scaled = pygame.transform.smoothscale(surf, new_size)
+
+                # Mittelpunkt horizontal zwischen den Spielern,
+                # vertikal so, dass das GIF 10px über dem höheren Kopf endet.
+                nina_top = self.player_nina.head_rect.top
+                phil_top = self.player_philipp.head_rect.top
+                y_bottom = min(nina_top, phil_top) - 10
+                x_center = (self.player_nina.head_rect.centerx + self.player_philipp.head_rect.centerx) / 2
+
+                rect = scaled.get_rect()
+                rect.midbottom = (int(x_center), int(y_bottom))
+                self.screen.blit(scaled, rect)
+
+        # 2) Normale Sonderaktionen pro Spieler (chillen, instagram, programmieren, essen)
+        for player in (self.player_nina, self.player_philipp):
+            if not player.special_active or not player.special_type:
+                continue
+            if player.special_type == "abfucken":
+                # Abfucken-Video wird oben bereits global gezeichnet
+                continue
+
+            frames = SPECIAL_VIDEO_FRAMES.get(player.special_type)
+            if not frames:
+                continue
+
+            frame_index = player.special_video_frame_index % len(frames)
+            surf = frames[frame_index]
+
+            max_w = 260
+            max_h = 160
+            iw, ih = surf.get_size()
+            scale = min(max_w / iw, max_h / ih, 1.0)
+            new_size = (int(iw * scale), int(ih * scale))
+            scaled = pygame.transform.smoothscale(surf, new_size)
+
+            rect = scaled.get_rect()
+            rect.bottom = player.rect.top - HEAD_SIZE[1] - 20
+            rect.centerx = player.rect.centerx
+            self.screen.blit(scaled, rect)
+
+    def load_head_images(self):
+        # Optional: in assets/heads/ oder direkt in assets/ suchen
+        head_dir = ASSET_DIR  # oder os.path.join(ASSET_DIR, "heads")
+
+        nina_path = os.path.join(head_dir, NINA_HEAD_FILE)
+        phil_path = os.path.join(head_dir, PHILIPP_HEAD_FILE)
+
+        nina_img = None
+        phil_img = None
+
+        if os.path.exists(nina_path):
+            try:
+                raw = pygame.image.load(nina_path).convert_alpha()
+                nina_img = create_oval_masked_head(raw, HEAD_SIZE)
+            except Exception as e:
+                print(f"[ERROR] Fehler beim Laden des Nina-Kopf-Bildes: {e} (Pfad: {nina_path})")
+        else:
+            print(f"[INFO] Nina-Kopf-Bild nicht gefunden: {nina_path}")
+
+        if os.path.exists(phil_path):
+            try:
+                raw = pygame.image.load(phil_path).convert_alpha()
+                phil_img = create_oval_masked_head(raw, HEAD_SIZE)
+            except Exception as e:
+                print(f"[ERROR] Fehler beim Laden des Philipp-Kopf-Bildes: {e} (Pfad: {phil_path})")
+        else:
+            print(f"[INFO] Philipp-Kopf-Bild nicht gefunden: {phil_path}")
+
+        return nina_img, phil_img
+
+    def players_are_close_for_abfucken(self):
+        if not self.player_nina or not self.player_philipp:
+            return False
+        dx = self.player_nina.rect.centerx - self.player_philipp.rect.centerx
+        dy = self.player_nina.rect.centery - self.player_philipp.rect.centery
+        dist_sq = dx * dx + dy * dy
+        return dist_sq <= ABFUCKEN_DISTANCE_THRESHOLD * ABFUCKEN_DISTANCE_THRESHOLD
+
+    def start_abfucken(self):
+        # andere Aktionen abbrechen
+        for p in (self.player_nina, self.player_philipp):
+            p.cancel_object_action()
+            if p.special_active:
+                p.cancel_special_action()
+
+        # Abfucken-Status setzen
+        self.abfucken_active = True
+        self.abfucken_time_remaining = ABFUCKEN_DURATION
+        self.abfucken_cooldown_remaining = ABFUCKEN_COOLDOWN
+        self.abfucken_hits_nina = 0
+        self.abfucken_hits_philipp = 0
+
+        # Beide Spieler in einen gemeinsamen "abfucken"-Spezialzustand versetzen
+        for p in (self.player_nina, self.player_philipp):
+            p.special_active = True
+            p.special_type = "abfucken"
+            p.special_target_object = None
+            p.special_pattern = None
+            p.special_video_time = 0.0
+            p.special_video_frame_index = 0
+
+        # Abfucken-Video-Animation resetten
+        self.abfucken_video_time = 0.0
+        self.abfucken_video_frame_index = 0
+
+    def finish_abfucken(self):
+        self.abfucken_active = False
+        self.abfucken_time_remaining = 0.0
+
+        # Spezialzustand beenden
+        for p in (self.player_nina, self.player_philipp):
+            p.special_active = False
+            p.special_type = None
+            p.special_target_object = None
+            p.special_pattern = None
+
+        # Gewinner/Verlierer ermitteln
+        nina_hits = self.abfucken_hits_nina
+        phil_hits = self.abfucken_hits_philipp
+
+        winner = None
+        loser = None
+        if nina_hits > phil_hits:
+            winner = self.player_nina
+            loser = self.player_philipp
+        elif phil_hits > nina_hits:
+            winner = self.player_philipp
+            loser = self.player_nina
+
+        if winner is not None and loser is not None:
+            winner.trigger_abfucken_win()
+            loser.trigger_abfucken_lose()
+            loser.stun_remaining = ABFUCKEN_STUN_DURATION
+
+    def draw_abfucken_bar(self):
+        # Bar im Zentrum überhalb des Spielfeldes
+        cx = SIDEBAR_WIDTH + PLAYFIELD_WIDTH // 2
+        y = 85
+        w = 260
+        h = 12
+        rect = pygame.Rect(0, 0, w, h)
+        rect.midtop = (cx, y)
+
+        pygame.draw.rect(self.screen, (40, 40, 50), rect, border_radius=6)
+        inner = rect.inflate(-2, -2)
+
+        if self.abfucken_active:
+            # Bar zeigt verbleibende Abfucken-Dauer
+            ratio = self.abfucken_time_remaining / ABFUCKEN_DURATION
+            label = "Abfucken läuft"
+            color = (255, 120, 0)
+        elif self.abfucken_cooldown_remaining > 0:
+            # Bar zeigt Cooldown
+            ratio = self.abfucken_cooldown_remaining / ABFUCKEN_COOLDOWN
+            label = "Abfucken Cooldown"
+            color = (180, 180, 200)
+        else:
+            # bereit: Balken voll + gelb blinkend
+            ratio = 1.0
+            label = "Abfucken bereit"
+
+            t = pygame.time.get_ticks() / 200.0
+            phase = int(t) % 2
+            if phase == 0:
+                color = (255, 230, 0)
+            else:
+                color = (200, 170, 0)
+
+        ratio = max(0.0, min(1.0, ratio))
+        fill_width = int(inner.width * ratio)
+        if fill_width > 0:
+            fill_rect = pygame.Rect(inner.left, inner.top, fill_width, inner.height)
+            pygame.draw.rect(self.screen, color, fill_rect, border_radius=4)
+
+        draw_text(self.screen, label, 16, (230, 230, 230), rect.centerx, rect.bottom - 32, "midtop")
+
+    def draw_abfucken_ready_icons(self):
+        if self.abfucken_active:
+            return
+        if self.abfucken_cooldown_remaining > 0:
+            return
+        if not self.players_are_close_for_abfucken():
+            return
+
+        icon_surf = SPECIAL_ICON_SURFACES.get("abfucken")
+        t = pygame.time.get_ticks() / 250.0
+        phase = int(t) % 2
+        alpha = 255 if phase == 0 else 80
+
+        for player in (self.player_nina, self.player_philipp):
+            if icon_surf is not None:
+                max_size = 32
+                iw, ih = icon_surf.get_size()
+                scale = min(max_size / iw, max_size / ih, 1.0)
+                new_size = (int(iw * scale), int(ih * scale))
+                scaled = pygame.transform.smoothscale(icon_surf, new_size)
+                surf = scaled.copy()
+                surf.set_alpha(alpha)
+                rect = surf.get_rect()
+                # Icon über dem Kopf
+                rect.midbottom = (player.head_rect.centerx, player.head_rect.top - 6)
+                self.screen.blit(surf, rect)
+            else:
+                # Fallback: blinkendes Quadrat über dem Kopf
+                rect = pygame.Rect(0, 0, 20, 20)
+                rect.center = (player.head_rect.centerx, player.head_rect.top - 12)
+                color = (255, 0, 255) if phase == 0 else (160, 0, 160)
+                pygame.draw.rect(self.screen, color, rect, border_radius=4)
+                pygame.draw.rect(self.screen, (255, 255, 255), rect, 2, border_radius=4)
+                draw_text(self.screen, "A", 14, (255, 255, 255),
+                          rect.centerx, rect.centery, "center")
+
+    def draw_abfucken_hit_counts(self):
+        if not self.abfucken_active:
+            return
+
+        # Nina – Counter über dem Kopf
+        nina_head_top = self.player_nina.head_rect.top
+        draw_text(
+            self.screen,
+            str(self.abfucken_hits_nina),
+            22,
+            (255, 255, 255),
+            self.player_nina.head_rect.centerx,
+            nina_head_top - 4,
+            "midbottom",
+        )
+
+        # Philipp – Counter über dem Kopf
+        phil_head_top = self.player_philipp.head_rect.top
+        draw_text(
+            self.screen,
+            str(self.abfucken_hits_philipp),
+            22,
+            (255, 255, 255),
+            self.player_philipp.head_rect.centerx,
+            phil_head_top - 4,
+            "midbottom",
+        )
+
+    def update_abfucken_video(self, dt):
+        """Aktualisiert die GIF-Animation für Abfucken (global, loopend während Abfucken)."""
+        if not self.abfucken_active:
+            return
+
+        frames = SPECIAL_VIDEO_FRAMES.get("abfucken")
+        durations = SPECIAL_VIDEO_DURATIONS.get("abfucken")
+        if not frames or not durations:
+            return
+
+        # Falls Index aus dem Ruder ist, zurücksetzen
+        if self.abfucken_video_frame_index >= len(frames):
+            self.abfucken_video_frame_index = 0
+
+        self.abfucken_video_time += dt
+
+        # dt kann größer als eine Frame-Dauer sein -> ggf. mehrere Frames weiterspringen
+        while self.abfucken_video_time >= durations[self.abfucken_video_frame_index]:
+            self.abfucken_video_time -= durations[self.abfucken_video_frame_index]
+            self.abfucken_video_frame_index += 1
+            if self.abfucken_video_frame_index >= len(frames):
+                # wieder von vorne beginnen -> loop
+                self.abfucken_video_frame_index = 0
+
 
 
 
