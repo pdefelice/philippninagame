@@ -14,5 +14,29 @@
     "phil_name": "Philipp",
     "phil_changed": 7,
     "timestamp": "2025-12-15 18:33:37"
+  },
+  {
+    "duration": 265.0015242099762,
+    "nina_name": "Nina",
+    "nina_changed": 0,
+    "phil_name": "Philipp",
+    "phil_changed": 14,
+    "timestamp": "2025-12-21 12:33:00"
+  },
+  {
+    "duration": 31.37754726409912,
+    "nina_name": "Nina",
+    "nina_changed": 0,
+    "phil_name": "Philipp",
+    "phil_changed": 7,
+    "timestamp": "2025-12-23 10:45:58"
+  },
+  {
+    "duration": 24.34332251548767,
+    "nina_name": "Nina",
+    "nina_changed": 0,
+    "phil_name": "Philipp",
+    "phil_changed": 7,
+    "timestamp": "2025-12-23 10:47:15"
   }
 ]

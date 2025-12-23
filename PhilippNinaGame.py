@@ -32,6 +32,7 @@ SIDEBAR_WIDTH = 280  # linke Live-Übersicht
 PLAYFIELD_WIDTH = WINDOW_WIDTH - SIDEBAR_WIDTH
 
 FPS = 60
+FRAME_TIME_CAP = 1.0 / 30.0  # verhindert große DT-Spikes nach Fokuswechseln
 
 FONT_NAME = "arial"
 BG_COLOR = (25, 25, 30)
@@ -67,16 +68,19 @@ NINA_HEAD_FILE = "nina_head.png"
 PHILIPP_HEAD_FILE = "philipp_head.png"
 
 # Balancing
-BASE_SPEED = 250  # Pixel pro Sekunde
+DEFAULT_BASE_SPEED = 325  # Pixel pro Sekunde
+BASE_SPEED = DEFAULT_BASE_SPEED
 SPEED_SLOWDOWN_FACTOR = 0.5
-NINA_ACTION_TIME_NEAT_TO_MESSY = 5.0
-PHILIPP_ACTION_TIME_MESSY_TO_NEAT = 4.0
+DEFAULT_NINA_ACTION_TIME_NEAT_TO_MESSY = 4.0
+NINA_ACTION_TIME_NEAT_TO_MESSY = DEFAULT_NINA_ACTION_TIME_NEAT_TO_MESSY
+DEFAULT_PHILIPP_ACTION_TIME_MESSY_TO_NEAT = 3.0
+PHILIPP_ACTION_TIME_MESSY_TO_NEAT = DEFAULT_PHILIPP_ACTION_TIME_MESSY_TO_NEAT
 
 # Balken-Maxima
-BAR_MAX = 1600.0
-BAR_INCREASE_PER_ACTION = 200.0  # für Überanstrengung/Perfektionismus
-BAR_INCREASE_PER_SEC_NINA_BORED = 30.0
-BAR_INCREASE_PER_SEC_PHIL_HUNGRY = 30.0
+BAR_MAX = 100.0
+BAR_INCREASE_PER_ACTION = 20.0  # für Überanstrengung/Perfektionismus
+BAR_INCREASE_PER_SEC_NINA_BORED = 2.0
+BAR_INCREASE_PER_SEC_PHIL_HUNGRY = 2.0
 
 SCOREBOARD_FILE = "scoreboard.json"
 SPEEDUP_ICON_FILE = "speedup.png"
@@ -106,6 +110,25 @@ DIFFICULTY_SETTINGS = {
     "Leichte Unordnung": 0.30,   # 30% der interaktiven Objekte unordentlich
     "Großes Durcheinander": 0.55,
     "Totales Chaos": 0.85,
+}
+
+SPEED_PRESET_ORDER = ["Langsam", "Normal", "Schnell"]
+SPEED_PRESETS = {
+    "Langsam": {
+        "BASE_SPEED": int(DEFAULT_BASE_SPEED * 0.75),
+        "NINA_ACTION_TIME_NEAT_TO_MESSY": DEFAULT_NINA_ACTION_TIME_NEAT_TO_MESSY * 1.25,
+        "PHILIPP_ACTION_TIME_MESSY_TO_NEAT": DEFAULT_PHILIPP_ACTION_TIME_MESSY_TO_NEAT * 1.25,
+    },
+    "Normal": {
+        "BASE_SPEED": DEFAULT_BASE_SPEED,
+        "NINA_ACTION_TIME_NEAT_TO_MESSY": DEFAULT_NINA_ACTION_TIME_NEAT_TO_MESSY,
+        "PHILIPP_ACTION_TIME_MESSY_TO_NEAT": DEFAULT_PHILIPP_ACTION_TIME_MESSY_TO_NEAT,
+    },
+    "Schnell": {
+        "BASE_SPEED": int(DEFAULT_BASE_SPEED * 1.25),
+        "NINA_ACTION_TIME_NEAT_TO_MESSY": DEFAULT_NINA_ACTION_TIME_NEAT_TO_MESSY * 0.6,
+        "PHILIPP_ACTION_TIME_MESSY_TO_NEAT": DEFAULT_PHILIPP_ACTION_TIME_MESSY_TO_NEAT * 0.6,
+    },
 }
 
 OBJECT_SYMBOLS = {
@@ -160,16 +183,16 @@ SETTINGS_DEFINITIONS = [
     ("PHILIPP_ACTION_TIME_MESSY_TO_NEAT", "Philipp Aktionsdauer (s)", 1.0, 10.0, 0.5, False),
 
     # Balken-Dynamik
-    ("BAR_INCREASE_PER_ACTION", "Balken + pro Aktion", 1.0, 30.0, 1.0, False),
-    ("BAR_INCREASE_PER_SEC_NINA_BORED", "Nina Langeweile pro Sek.", 0.1, 10.0, 0.1, False),
-    ("BAR_INCREASE_PER_SEC_PHIL_HUNGRY", "Philipp Hunger pro Sek.", 0.1, 10.0, 0.1, False),
-    ("BAR_MAX", "Balken-Maximum", 20, 200, 10, True),
+    ("BAR_INCREASE_PER_ACTION", "Balken + pro Aktion", 0, 100.0, 10, False),
+    ("BAR_INCREASE_PER_SEC_NINA_BORED", "Nina Langeweile pro Sek.", 0.5, 10.0, 0.5, False),
+    ("BAR_INCREASE_PER_SEC_PHIL_HUNGRY", "Philipp Hunger pro Sek.", 0.5, 10.0, 0.5, False),
+    ("BAR_MAX", "Balken-Maximum", 10, 200, 10, True),
 
     # Sonderaktionen (Pfeilsequenz)
     ("SPECIAL_REQUIRED_STREAK", "Länge Pfeil-Kette", 3, 10, 1, True),
 
     # Speed-Ups
-    ("SPEEDUP_FREQUENCY", "Speed-Up Häufigkeit", 0.5, 3.0, 0.1, False),
+    ("SPEEDUP_FREQUENCY", "Speed-Up Häufigkeit", 0.5, 5.0, 0.1, False),
     ("SPEEDUP_DURATION", "Speed-Up Dauer (s)", 1.0, 15.0, 0.5, False),
 
     # Abfucken-Dynamik
@@ -259,17 +282,38 @@ SPECIAL_VIDEO_DURATIONS = {}
 DEFAULT_GIF_FRAME_DURATION = 0.08  # Fallback: 80 ms pro Frame
 
 
+AUDIO_SUBDIR = "audio"
+MAIN_MUSIC_FILE = "game_loop.ogg"
+ABFUCKEN_LOOP_FILE = "abfucken_loop.ogg"
+SFX_FILES = {
+    "special_chillen": "sfx_chillen.wav",
+    "special_instagram": "sfx_instagram.wav",
+    "special_programmieren": "sfx_programmieren.wav",
+    "special_essen": "sfx_essen.wav",
+    "nina_mess": "sfx_nina_unordnung.wav",
+    "philipp_clean": "sfx_philipp_aufraeumen.wav",
+    "speedup": "sfx_speedup.wav",
+    "game_over": "sfx_game_over.wav",
+    "abfucken_loop": ABFUCKEN_LOOP_FILE,
+}
+
+
 OBJECT_ICON_SURFACES = {}
 ROOM_BACKGROUND_SURFACES = {}
 
 ABFUCKEN_DURATION = 5.0          # Dauer des Abfucken-Duells in Sekunden
-ABFUCKEN_COOLDOWN = 30.0         # Cooldown zwischen zwei Abfucken-Sessions
+ABFUCKEN_COOLDOWN = 25.0         # Cooldown zwischen zwei Abfucken-Sessions
 ABFUCKEN_DISTANCE_THRESHOLD = 120  # max. Abstand zwischen Spielern, um Abfucken starten zu können
 ABFUCKEN_STUN_DURATION = 10.0    # Dauer der Bewegungssperre für den Verlierer
 
 INSTRUCTION_LINE_HEIGHT = 26
 INSTRUCTIONS_START_Y = 110
 INSTRUCTIONS_BOTTOM_MARGIN = 60
+INSTRUCTION_BODY_SPACING = 6
+INSTRUCTION_H1_SPACING_BEFORE = 35
+INSTRUCTION_H1_SPACING_AFTER = 8
+INSTRUCTION_H2_SPACING_BEFORE = 10
+INSTRUCTION_H2_SPACING_AFTER = 4
 INSTRUCTION_LINES = [
     # (Text, Stil) – Stil: "h1", "h2", "body", "bullet"
 
@@ -289,7 +333,6 @@ INSTRUCTION_LINES = [
     ("Nina", "h2"),
     ("Bewegung: W (hoch), A (links), S (runter), D (rechts)", "bullet"),
     ("Aktion: Leertaste", "bullet"),
-    ("", "body"),
     ("Philipp", "h2"),
     ("Bewegung: Pfeiltasten", "bullet"),
     ("Aktion: Enter", "bullet"),
@@ -471,8 +514,8 @@ def save_scoreboard(scores):
         pass
 
 
-def draw_text(surface, text, size, color, x, y, align="topleft"):
-    font = pygame.font.SysFont(FONT_NAME, size)
+def draw_text(surface, text, size, color, x, y, align="topleft", bold=False):
+    font = pygame.font.SysFont(FONT_NAME, size, bold=bold)
     txt_surf = font.render(text, True, color)
     rect = txt_surf.get_rect()
     setattr(rect, align, (x, y))
@@ -507,7 +550,6 @@ class SpeedUpPickup:
             txt_surf = font.render("⚡", True, (0, 0, 0))
             txt_rect = txt_surf.get_rect(center=center)
             surface.blit(txt_surf, txt_rect)
-
 
 
 class InteractiveObject:
@@ -651,7 +693,8 @@ class SpecialActionPattern:
 
 
 class Player:
-    def __init__(self, name, x, y, color, key_scheme, is_nina=True):
+    def __init__(self, name, x, y, color, key_scheme, is_nina=True,
+                 base_speed=BASE_SPEED, action_duration_factor=1.0):
         self.name = name
         self.rect = pygame.Rect(0, 0, PLAYER_SIZE[0], PLAYER_SIZE[1])
         self.rect.center = (x, y)
@@ -659,7 +702,11 @@ class Player:
         self.is_nina = is_nina
 
         self.key_scheme = key_scheme
-        self.speed = BASE_SPEED
+        self.speed = base_speed
+        self.action_duration_factor = action_duration_factor
+        self._residual_move_x = 0.0
+        self._residual_move_y = 0.0
+        self.movement_bounds = None
 
         # Bild für den Kopf (wird von außen gesetzt)
         self.head_image = None
@@ -675,12 +722,26 @@ class Player:
         # Sprechblasen
         self.current_phrase = ""
         self.phrase_timer = 0.0
-        self.phrases = [
-            "Das musste jetzt sein.",
-            "So läuft das hier!",
-            "Oh je...",
-            "Alles unter Kontrolle!",
-        ]
+        if self.is_nina:
+            self.phrases = [
+                "Mal sehen, was ich anstellen kann...",
+                "Ups, das war nicht geplant!",
+                "Da war wieder der Aufräumerich am Werk!",
+                "Ein paar Krümel hier, ein bisschen Staub da...",
+                "Hier stell ich jetzt erstmal meinen Rucksack ab",
+                "Ein super Ort für meine Wäsche, oder?",
+                "Dem Aufräumerich zeig ich's!",
+                "Mensch, Philipp ist echt pingelig...",
+            ]
+        else:
+            self.phrases = [
+                "Das findet Nina bestimmt nicht wieder... Egal.",
+                "Da liegt ja schon wieder was rum....",
+                "Schön sauber und ordentlich!",
+                "Alles muss gewienert sein!",
+                "Hier sieht's aus wie bei Hempels unterm Sofa!",
+                "Wenn ich die Sachen nicht wegräume, tut's ja keiner...",
+            ]
 
         # Balken
         if self.is_nina:
@@ -699,11 +760,11 @@ class Player:
 
         # Feste Sätze, wenn ein Balken voll wird
         if self.is_nina:
-            self.bar1_full_sentence = "Boah, ich bin völlig fertig!"
-            self.bar2_full_sentence = "Mir ist soooo langweilig..."
+            self.bar1_full_sentence = "5 Minuten Couch-Chillen, ok?"
+            self.bar2_full_sentence = "Reicht jetzt heute, jetzt erstmal Instagram"
         else:
-            self.bar1_full_sentence = "Das ist immer noch nicht perfekt!"
-            self.bar2_full_sentence = "Ich brauch dringend was zu essen!"
+            self.bar1_full_sentence = "So, ich gehe jetzt programmieren"
+            self.bar2_full_sentence = "Ich hab so Hunger!"
 
         self.bar1_value = 0.0
         self.bar2_value = 0.0
@@ -722,23 +783,28 @@ class Player:
 
         # Abfucken-Animation (wird global über Game gesteuert, aber Player hält Zähler)
         self.abfucken_win_phrases = [
-            "Haha, ich hab dich abgefuckt!",
-            "Schon wieder gewonnen!",
-            "Nice, Abfucken-Sieg!",
+            "Na, haben wir keine Kraft mehr?",
+            "Endlich mal lange wach bleiben.",
+            "Jetzt hat der Aufräumerich mal Sendepause!",
         ] if self.is_nina else [
-            "Sauber, Abfucken gewonnen!",
-            "Easy Win.",
-            "Das war klar!",
+            "Komm, aufstehen jetzt du Fisch",
+            "Endlich in Ruhe Podcast hören",
+            "So, heute geht's mal früh ins Bett",
+            "Meeeeeee-Time!"
         ]
 
         self.abfucken_lose_phrases = [
-            "Uff, diesmal verloren...",
-            "Okay, das merke ich mir.",
-            "Schon wieder verloren, oh no.",
+            "Na, hamm wa Spass?",
+            "Spielstopp!",
+            "Ock",
+            "Stopp, stopp, stopp, stopp, stopp, das kitzelt!",
+            "Hamm wa langeweile?"
         ] if self.is_nina else [
-            "Was?! Wie konnte ich verlieren?",
-            "Okay, das sitzt.",
-            "Nächstes Mal gewinne ich.",
+            "Ock",
+            "Na, sind wir wieder ein Gecko heute",
+            "Dann geh doch zu Netto!",
+            "Deinen Kaffee kannst du dir selbst machen",
+            "Morgen früh stell ich um 5:30 Uhr den Wecker"
         ]
 
         # Stun nach verlorenen Abfucken
@@ -748,24 +814,27 @@ class Player:
         # Spezielle Sätze pro Sonderaktion
         self.special_phrases = {
             "chillen": [
-                "Ah, endlich entspannen.",
-                "Couch-Zeit!",
-                "Kurz durchatmen.",
+                "ZzZzZz...",
+                "Das war gut!",
+                "Sind 5 Minuten schon vorbei!?",
             ],
             "instagram": [
-                "Nur kurz Insta checken...",
-                "Scroll, scroll, scroll...",
-                "Oops, die Zeit vergeht.",
+                "Das muss ich gleich Philipp zeigen...",
+                "Oh, Berge :D",
+                "Oh, schon wieder 2 Stunden vorbei",
+                "Tolles Rezept, das muss ich mir merekn",
             ],
             "programmieren": [
-                "Erst mal ein Bug fixen.",
-                "Kurz den Code hübsch machen.",
+                "Kann jetzt nicht, muss mich konzentrieren.",
+                "Da frage ich mal ChatGPT.",
+                "Debugging ist wie Detektivarbeit.",
                 "Ich liebe sauberen Code.",
             ],
             "essen": [
-                "Snack-Pause!",
-                "Oh, das riecht gut.",
-                "Erst mal Energie tanken.",
+                "Jetzt erstmal auf den Boden legen",
+                "Boah, unnormal ey",
+                "Und jetzt Kaki",
+                "",
             ],
         }
 
@@ -838,7 +907,6 @@ class Player:
             # keine Bewegung möglich, aber Sprechblasen/GIFs etc. laufen weiter
             return
 
-
         if self.special_active:
             # während Sonderaktion keine Bewegung
             return
@@ -876,23 +944,64 @@ class Player:
 
         dx = vx * current_speed * dt
         dy = vy * current_speed * dt
+        self._apply_movement_with_collision(dx, dy, walls)
+    def _apply_movement_with_collision(self, dx, dy, walls):
+        """Nutze Restwerte für weiche Bewegung und korrigiere nach Achse für stabile Kollisionen."""
+        total_dx = dx + self._residual_move_x
+        move_x = int(total_dx)
+        self._residual_move_x = total_dx - move_x
+        self._move_axis(move_x, walls, axis="x")
 
-        # Kollision X
-        self.rect.x += int(dx)
-        for wall in walls:
-            if self.rect.colliderect(wall):
-                if dx > 0:
-                    self.rect.right = wall.left
-                elif dx < 0:
-                    self.rect.left = wall.right
-        # Kollision Y
-        self.rect.y += int(dy)
-        for wall in walls:
-            if self.rect.colliderect(wall):
-                if dy > 0:
-                    self.rect.bottom = wall.top
-                elif dy < 0:
-                    self.rect.top = wall.bottom
+        total_dy = dy + self._residual_move_y
+        move_y = int(total_dy)
+        self._residual_move_y = total_dy - move_y
+        self._move_axis(move_y, walls, axis="y")
+
+        if self.movement_bounds is not None:
+            self.rect.clamp_ip(self.movement_bounds)
+
+    def _move_axis(self, amount, walls, axis="x"):
+        """Bewege die Figur in kleinen Schritten, um Durchtunneln zu vermeiden."""
+        if amount == 0:
+            return
+
+        max_step = 6
+        while amount != 0:
+            step = max(-max_step, min(max_step, amount))
+            if axis == "x":
+                self.rect.x += step
+            else:
+                self.rect.y += step
+
+            collided = False
+            for wall in walls:
+                if self.rect.colliderect(wall):
+                    collided = True
+                    if axis == "x":
+                        if step > 0:
+                            self.rect.right = wall.left
+                        else:
+                            self.rect.left = wall.right
+                    else:
+                        if step > 0:
+                            self.rect.bottom = wall.top
+                        else:
+                            self.rect.top = wall.bottom
+                    amount = 0
+                    break
+
+            if collided:
+                break
+
+            amount -= step
+
+    def set_movement_bounds(self, bounds_rect):
+        if bounds_rect:
+            self.movement_bounds = bounds_rect.copy()
+            self.rect.clamp_ip(self.movement_bounds)
+        else:
+            self.movement_bounds = None
+
 
     def draw(self, surface):
         # Körper
@@ -932,12 +1041,12 @@ class Player:
 
         # Basisdauer
         if self.is_nina:
-            base = NINA_ACTION_TIME_NEAT_TO_MESSY
+            base = NINA_ACTION_TIME_NEAT_TO_MESSY * self.action_duration_factor
             # Verdoppeln, wenn Langeweile voll
             if self.bar2_value >= BAR_MAX:
                 base *= 2.0
         else:
-            base = PHILIPP_ACTION_TIME_MESSY_TO_NEAT
+            base = PHILIPP_ACTION_TIME_MESSY_TO_NEAT * self.action_duration_factor
             # Verdoppeln, wenn Perfektionismus voll
             if self.bar1_value >= BAR_MAX:
                 base *= 2.0
@@ -1110,10 +1219,13 @@ class Game:
         self.load_icon_images()
         self.load_room_backgrounds()
         self.load_special_assets()
+        self.init_audio_system()
         self.game_state = STATE_MENU
 
         # Menu
         self.menu_selected_difficulty = "Großes Durcheinander"
+        self.menu_selected_speed = "Normal"
+        self.apply_speed_preset(self.menu_selected_speed)
         self.input_nina = ""
         self.input_philipp = ""
         self.active_input = None  # "nina" oder "phil"
@@ -1131,9 +1243,17 @@ class Game:
         self.speedups = []
         self.next_speedup_spawn_time = None
 
+        # Vorgezeichneter Wohnungs-Layer
+        self.static_layout_surface = None
+
 
         self.player_nina = None
         self.player_philipp = None
+
+        # ESC-Bestätigung
+        self.pause_active = False
+        self.pause_timestamp = None
+        self.pause_total_duration = 0.0
 
         self.start_time = None
         self.end_time = None
@@ -1166,8 +1286,8 @@ class Game:
         # Einfach feste Positionen
         btn_w = 260
         btn_h = 40
-        cx = WINDOW_WIDTH // 2 + 80
-        start_y = 260
+        cx = WINDOW_WIDTH // 2
+        start_y = 180
         gap = 50
 
         buttons = []
@@ -1178,10 +1298,21 @@ class Game:
             rect.top = start_y + i * gap
             buttons.append(("difficulty", diff, rect))
 
+        # Geschwindigkeitsstufen direkt darunter
+        speed_gap = 45
+        speed_start = start_y + gap * len(diff_names) + 80
+        for i, speed_name in enumerate(SPEED_PRESET_ORDER):
+            rect = pygame.Rect(0, 0, btn_w, btn_h)
+            rect.centerx = cx
+            rect.top = speed_start + i * speed_gap
+            buttons.append(("speed", speed_name, rect))
+
+        section_bottom = speed_start + speed_gap * len(SPEED_PRESET_ORDER)
+
         # Scoreboard-Button
         rect_score = pygame.Rect(0, 0, btn_w, btn_h)
         rect_score.centerx = cx
-        rect_score.top = start_y + gap * len(diff_names) + 20
+        rect_score.top = section_bottom + 80
         buttons.append(("scoreboard", "Scoreboard", rect_score))
 
         # Anleitung-Button
@@ -1197,13 +1328,29 @@ class Game:
         buttons.append(("settings", "Game-Settings", rect_settings))
 
         # Start-Button
-        rect_start = pygame.Rect(0, 0, btn_w, btn_h)
+        rect_start = pygame.Rect(0, 0, btn_w + 20, btn_h + 20)
         rect_start.centerx = cx
-        rect_start.top = rect_settings.bottom + 20
+        rect_start.top = rect_settings.bottom + 80
         buttons.append(("start", "Spiel starten", rect_start))
 
 
         self.menu_buttons = buttons
+
+    def apply_speed_preset(self, preset_name):
+        preset = SPEED_PRESETS.get(preset_name)
+        if not preset:
+            return
+
+        global BASE_SPEED
+        global NINA_ACTION_TIME_NEAT_TO_MESSY, PHILIPP_ACTION_TIME_MESSY_TO_NEAT
+
+        BASE_SPEED = int(preset.get("BASE_SPEED", DEFAULT_BASE_SPEED))
+        NINA_ACTION_TIME_NEAT_TO_MESSY = float(
+            preset.get("NINA_ACTION_TIME_NEAT_TO_MESSY", DEFAULT_NINA_ACTION_TIME_NEAT_TO_MESSY)
+        )
+        PHILIPP_ACTION_TIME_MESSY_TO_NEAT = float(
+            preset.get("PHILIPP_ACTION_TIME_MESSY_TO_NEAT", DEFAULT_PHILIPP_ACTION_TIME_MESSY_TO_NEAT)
+        )
 
     # -----------------
     # Spielfeld / Wohnung
@@ -1212,6 +1359,7 @@ class Game:
         self.rooms = {}
         self.walls = []
         self.interactive_objects = []
+        self.apartment_walkable_rect = None
 
         # Fläche für Wohnung (rechts neben Sidebar)
         margin_x = 20
@@ -1253,6 +1401,9 @@ class Game:
         # Interaktive Objekte pro Zimmer
         self.create_objects()
 
+        # Statische Layer vorbereiten
+        self.build_static_layout_surface()
+
         # Anfangszustand gemäß Schwierigkeit
         ratio_messy = DIFFICULTY_SETTINGS.get(difficulty_name, 0.3)
         self.apply_initial_messy(ratio_messy)
@@ -1261,6 +1412,9 @@ class Game:
         flur = self.rooms["Flur"]
         nina_name = self.input_nina if self.input_nina.strip() else "Nina"
         phil_name = self.input_philipp if self.input_philipp.strip() else "Philipp"
+
+        base_speed_value = BASE_SPEED
+        action_multiplier = 1.0
 
         self.player_nina = Player(
             nina_name,
@@ -1275,6 +1429,8 @@ class Game:
                 "action": pygame.K_SPACE,
             },
             is_nina=True,
+            base_speed=base_speed_value,
+            action_duration_factor=action_multiplier,
         )
         self.player_philipp = Player(
             phil_name,
@@ -1289,6 +1445,8 @@ class Game:
                 "action": pygame.K_RETURN,
             },
             is_nina=False,
+            base_speed=base_speed_value,
+            action_duration_factor=action_multiplier,
         )
 
         # Kopf-Bilder laden und Spielern zuweisen
@@ -1297,6 +1455,10 @@ class Game:
             self.player_nina.head_image = nina_head_img
         if phil_head_img is not None:
             self.player_philipp.head_image = phil_head_img
+
+        if self.apartment_walkable_rect is not None:
+            self.player_nina.set_movement_bounds(self.apartment_walkable_rect)
+            self.player_philipp.set_movement_bounds(self.apartment_walkable_rect)
 
         self.start_time = time.time()
         self.end_time = None
@@ -1319,6 +1481,12 @@ class Game:
         self.abfucken_video_time = 0.0
         self.abfucken_video_frame_index = 0
 
+        self.pause_active = False
+        self.pause_timestamp = None
+        self.pause_total_duration = 0.0
+        self.stop_abfucken_loop()
+        self.play_main_music()
+
     def create_walls(self):
         self.walls = []
         thickness = 8
@@ -1332,6 +1500,11 @@ class Game:
         max_y = max(r.bottom for r in self.rooms.values())
 
         outer = pygame.Rect(min_x - 10, min_y - 10, (max_x - min_x) + 20, (max_y - min_y) + 20)
+        inner_walkable = outer.inflate(-2 * thickness, -2 * thickness)
+        if inner_walkable.width > 0 and inner_walkable.height > 0:
+            self.apartment_walkable_rect = inner_walkable
+        else:
+            self.apartment_walkable_rect = outer.copy()
         # Oben
         self.walls.append(pygame.Rect(outer.left, outer.top, outer.width, thickness))
         # Unten
@@ -1519,6 +1692,14 @@ class Game:
         add_obj("Sportzimmer", "Sportregal", 0.74, 0.04)
         add_obj("Sportzimmer", "Liegebank", 0.05, 0.48)  # extra
 
+    def build_static_layout_surface(self):
+        """Zeichnet Räume und Wände einmalig vor, um pro Frame nur noch zu blitten."""
+        surface = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT)).convert()
+        surface.fill(BG_COLOR)
+        self.draw_rooms(surface)
+        self.draw_walls_and_doors(surface)
+        self.static_layout_surface = surface
+
     def apply_initial_messy(self, ratio):
         total = len(self.interactive_objects)
         messy_count = int(total * ratio)
@@ -1534,6 +1715,8 @@ class Game:
     def run(self):
         while True:
             dt = self.clock.tick(FPS) / 1000.0
+            if dt > FRAME_TIME_CAP:
+                dt = FRAME_TIME_CAP
             if self.game_state == STATE_MENU:
                 self.handle_menu_events()
                 self.draw_menu()
@@ -1548,7 +1731,10 @@ class Game:
                 self.draw_settings()
             elif self.game_state == STATE_PLAYING:
                 self.handle_playing_events(dt)
-                self.update_playing(dt)
+                if self.game_state != STATE_PLAYING:
+                    continue
+                if not self.pause_active:
+                    self.update_playing(dt)
                 self.draw_playing()
             elif self.game_state == STATE_GAME_OVER:
                 self.handle_game_over_events()
@@ -1564,10 +1750,8 @@ class Game:
             pygame.quit()
             sys.exit()
         if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-            # ESC -> im Spiel zurück ins Menü, sonst beenden
             if self.game_state == STATE_PLAYING:
-                # optional: zurück ins Menü
-                self.game_state = STATE_MENU
+                return
             self.game_state = STATE_MENU
 
     # --------------
@@ -1595,6 +1779,9 @@ class Game:
                     if rect.collidepoint(mx, my):
                         if kind == "difficulty":
                             self.menu_selected_difficulty = label
+                        elif kind == "speed":
+                            self.menu_selected_speed = label
+                            self.apply_speed_preset(label)
                         elif kind == "scoreboard":
                             self.scoreboard_data = load_scoreboard()
                             self.game_state = STATE_SCOREBOARD
@@ -1647,24 +1834,69 @@ class Game:
             draw_text(self.screen, text, 18, TEXT_COLOR, rect.left + 8, rect.centery, "midleft")
 
         # Schwierigkeit + Buttons
-        draw_text(self.screen, "Start-Variante", 26, TEXT_COLOR, WINDOW_WIDTH // 2 + 80, 150, "center")
+        draw_text(self.screen, "Startvariante", 26, TEXT_COLOR, WINDOW_WIDTH // 2, 150, "center")
+
+        speed_section_top = next(
+            (rect.top for kind, label, rect in self.menu_buttons if kind == "speed"),
+            None,
+        )
+        if speed_section_top is not None:
+            draw_text(
+                self.screen,
+                "Geschwindigkeit",
+                24,
+                TEXT_COLOR,
+                WINDOW_WIDTH // 2,
+                speed_section_top - 30,
+                "center",
+            )
+
+        speed_section_top = next(
+            (rect.top for kind, label, rect in self.menu_buttons if kind == "scoreboard"),
+            None,
+        )
+        if speed_section_top is not None:
+            draw_text(
+                self.screen,
+                "Weitere Optionen",
+                24,
+                TEXT_COLOR,
+                WINDOW_WIDTH // 2,
+                speed_section_top - 30,
+                "center",
+            )
 
         for kind, label, rect in self.menu_buttons:
             if kind == "difficulty":
                 # Hervorhebung
                 if label == self.menu_selected_difficulty:
-                    color = (80, 140, 80)
-                    border = (0, 255, 0)
+                    color = (60, 90, 150)
+                    border = (80, 140, 255)
                 else:
                     color = (50, 50, 60)
                     border = (150, 150, 150)
+            elif kind == "speed":
+                if label == self.menu_selected_speed:
+                    color = (140, 100, 60)
+                    border = (255, 200, 0)
+                else:
+                    color = (50, 50, 60)
+                    border = (150, 150, 150)
+            elif kind == "start":
+                color = (40, 130, 70)
+                border = (80, 220, 140)
             else:
                 color = (50, 50, 60)
                 border = (150, 150, 150)
 
             pygame.draw.rect(self.screen, color, rect, border_radius=10)
             pygame.draw.rect(self.screen, border, rect, 2, border_radius=10)
-            draw_text(self.screen, label, 18, TEXT_COLOR, rect.centerx, rect.centery, "center")
+            font_size = 20
+            font_bold = False
+            if kind == "start":
+                font_size = 24
+                font_bold = True
+            draw_text(self.screen, label, font_size, TEXT_COLOR, rect.centerx, rect.centery, "center", bold=font_bold)
 
         draw_text(self.screen, "ESC: Spiel beenden", 16, (180, 180, 180), WINDOW_WIDTH - 10, WINDOW_HEIGHT - 10, "bottomright")
 
@@ -1711,38 +1943,42 @@ class Game:
         self.screen.blit(subtitle_surf, subtitle_rect)
 
         # Textbereiche
-        y0 = INSTRUCTIONS_START_Y - self.instructions_scroll
         x_left = 80
 
         h1_font = pygame.font.SysFont(FONT_NAME, 24, bold=True)
         h2_font = pygame.font.SysFont(FONT_NAME, 20, bold=True)
         body_font = pygame.font.SysFont(FONT_NAME, 20, bold=False)
 
-        for idx, (text, style) in enumerate(INSTRUCTION_LINES):
-            y = y0 + idx * INSTRUCTION_LINE_HEIGHT
+        layout, _ = self._build_instruction_layout()
+        visible_top = INSTRUCTIONS_START_Y
+        visible_bottom = WINDOW_HEIGHT - INSTRUCTIONS_BOTTOM_MARGIN
 
-            # Nur sichtbare Zeilen zeichnen
-            if y < INSTRUCTIONS_START_Y - INSTRUCTION_LINE_HEIGHT:
+        for text, style, relative_y in layout:
+            line_top = visible_top + relative_y - self.instructions_scroll
+            line_bottom = line_top + INSTRUCTION_LINE_HEIGHT
+
+            if line_bottom < visible_top:
                 continue
-            if y > WINDOW_HEIGHT - INSTRUCTIONS_BOTTOM_MARGIN:
+            if line_top > visible_bottom:
                 break
+
+            line_y = int(round(line_top))
 
             if style == "h1":
                 font = h1_font
                 color = (230, 230, 245)
-                # leichte Schattenkante für Überschrift
                 shadow = h1_font.render(text, True, (0, 0, 0))
-                shadow_rect = shadow.get_rect(topleft=(x_left + 1, y + 1))
+                shadow_rect = shadow.get_rect(topleft=(x_left + 1, line_y + 1))
                 self.screen.blit(shadow, shadow_rect)
                 surf = font.render(text, True, color)
-                rect = surf.get_rect(topleft=(x_left, y))
+                rect = surf.get_rect(topleft=(x_left, line_y))
                 self.screen.blit(surf, rect)
 
             elif style == "h2":
                 font = h2_font
                 color = (210, 210, 235)
                 surf = font.render(text, True, color)
-                rect = surf.get_rect(topleft=(x_left, y))
+                rect = surf.get_rect(topleft=(x_left, line_y))
                 self.screen.blit(surf, rect)
 
             elif style == "bullet":
@@ -1750,14 +1986,14 @@ class Game:
                 color = TEXT_COLOR
                 bullet_text = "• " + text
                 surf = font.render(bullet_text, True, color)
-                rect = surf.get_rect(topleft=(x_left + 20, y))
+                rect = surf.get_rect(topleft=(x_left + 20, line_y))
                 self.screen.blit(surf, rect)
 
-            else:  # "body" oder leer
+            else:
                 font = body_font
                 color = TEXT_COLOR
                 surf = font.render(text, True, color)
-                rect = surf.get_rect(topleft=(x_left, y))
+                rect = surf.get_rect(topleft=(x_left, line_y))
                 self.screen.blit(surf, rect)
 
         # Scroll-Hinweis unten rechts
@@ -1766,6 +2002,36 @@ class Game:
         hint_surf = hint_font.render(hint_text, True, (180, 180, 190))
         hint_rect = hint_surf.get_rect(bottomright=(WINDOW_WIDTH - 20, WINDOW_HEIGHT - 10))
         self.screen.blit(hint_surf, hint_rect)
+
+
+    def _build_instruction_layout(self):
+        """Berechnet die vertikale Position jeder Zeile anhand der Abstands-Variablen."""
+        layout = []
+        y = 0.0
+        offset_after_previous = 0.0
+
+        for text, style in INSTRUCTION_LINES:
+            y += offset_after_previous
+
+            if style == "h1":
+                y += INSTRUCTION_H1_SPACING_BEFORE
+            elif style == "h2":
+                y += INSTRUCTION_H2_SPACING_BEFORE
+
+            layout.append((text, style, y))
+
+            offset_after_previous = INSTRUCTION_LINE_HEIGHT
+            if style == "h1":
+                offset_after_previous += INSTRUCTION_H1_SPACING_AFTER
+            elif style == "h2":
+                offset_after_previous += INSTRUCTION_H2_SPACING_AFTER
+            else:
+                offset_after_previous += INSTRUCTION_BODY_SPACING
+
+        total_height = 0.0
+        if layout:
+            total_height = layout[-1][2] + INSTRUCTION_LINE_HEIGHT
+        return layout, total_height
 
 
 
@@ -1811,10 +2077,30 @@ class Game:
     # PLAYING
     # --------------
     def handle_playing_events(self, dt):
+        events = pygame.event.get()
         keys = pygame.key.get_pressed()
 
-        for event in pygame.event.get():
+        for event in events:
             self.handle_quit(event)
+
+            if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                if self.pause_active:
+                    self.resume_from_pause()
+                else:
+                    self.enter_pause()
+                continue
+
+            if self.pause_active:
+                if event.type == pygame.KEYDOWN:
+                    if event.key in (pygame.K_RETURN, pygame.K_y):
+                        self.resume_from_pause()
+                    elif event.key in (pygame.K_BACKSPACE, pygame.K_DELETE, pygame.K_n):
+                        self._finalize_pause_timing()
+                        self.pause_active = False
+                        self.stop_all_game_audio()
+                        self.game_state = STATE_MENU
+                        return
+                continue
 
             if event.type == pygame.KEYDOWN:
                 # 1) Wenn Abfucken aktiv: nur Hits zählen, keine anderen Aktionen
@@ -1840,6 +2126,12 @@ class Game:
 
                 # 3) Sonderaktionen-Eingabe (Pfeilketten) nur, wenn kein Abfucken läuft
                 self.handle_special_input_key(event.key)
+
+            if self.pause_active:
+                return
+
+        if self.pause_active:
+            return
 
         # Spieler-Update (Bewegung) – wird in Player.update bei special_active oder stun geblockt
         self.player_nina.update(dt, keys, self.walls)
@@ -1900,8 +2192,7 @@ class Game:
                     # Fortschritt
                     completed = self.player_nina.update_object_action(dt)
                     if completed:
-                        # okay
-                        pass
+                        self.play_sfx("nina_mess")
             else:
                 # Taste los -> Aktion abbrechen
                 self.player_nina.cancel_object_action()
@@ -1922,7 +2213,7 @@ class Game:
                 else:
                     completed = self.player_philipp.update_object_action(dt)
                     if completed:
-                        pass
+                        self.play_sfx("philipp_clean")
             else:
                 self.player_philipp.cancel_object_action()
 
@@ -1978,12 +2269,14 @@ class Game:
 
         # Speed-Up Aufsammeln
         for player in (self.player_nina, self.player_philipp):
-            if player is None:
+            if player is None or player.speed_boost_remaining > 0:
                 continue
             for speedup in self.speedups[:]:
                 if player.rect.colliderect(speedup.rect):
                     player.apply_speed_boost(SPEEDUP_DURATION)
                     self.speedups.remove(speedup)
+                    self.play_sfx("speedup")
+                    break
 
         # Abfucken-Cooldown runterzählen
         if self.abfucken_cooldown_remaining > 0:
@@ -2004,19 +2297,20 @@ class Game:
         self.player_nina.update_special_video(dt)
         self.player_philipp.update_special_video(dt)
 
-    def draw_rooms(self):
+    def draw_rooms(self, target_surface=None):
+        surface = target_surface if target_surface is not None else self.screen
         for name, rect in self.rooms.items():
             # Grundfarbe
-            pygame.draw.rect(self.screen, ROOM_BG, rect)
+            pygame.draw.rect(surface, ROOM_BG, rect)
 
             # Raumhintergrund-Bild (optional)
             bg_surf = ROOM_BACKGROUND_SURFACES.get(name)
             if bg_surf is not None:
                 scaled = pygame.transform.smoothscale(bg_surf, (rect.width, rect.height))
-                self.screen.blit(scaled, rect.topleft)
+                surface.blit(scaled, rect.topleft)
 
             # Rahmen
-            pygame.draw.rect(self.screen, (80, 80, 90), rect, 2)
+            pygame.draw.rect(surface, (80, 80, 90), rect, 2)
 
             # Raumname: größer, fett, mit schwarzem Schatten
             font = pygame.font.SysFont(FONT_NAME, 22, bold=True)
@@ -2026,12 +2320,13 @@ class Game:
             txt_rect = txt_surf.get_rect()
             txt_rect.midtop = (rect.centerx, rect.top + 16)
 
-            self.screen.blit(txt_surf, txt_rect)
+            surface.blit(txt_surf, txt_rect)
 
-    def draw_walls_and_doors(self):
+    def draw_walls_and_doors(self, target_surface=None):
+        surface = target_surface if target_surface is not None else self.screen
         # Wände
         for w in self.walls:
-            pygame.draw.rect(self.screen, (50, 50, 50), w)
+            pygame.draw.rect(surface, (50, 50, 50), w)
 
     def draw_sidebar(self):
         sidebar_rect = pygame.Rect(0, 0, SIDEBAR_WIDTH, WINDOW_HEIGHT)
@@ -2177,15 +2472,16 @@ class Game:
                 obj.draw_icon_highlight(self.screen)
 
     def draw_playing(self):
-        self.screen.fill(BG_COLOR)
+        if self.static_layout_surface is not None:
+            self.screen.blit(self.static_layout_surface, (0, 0))
+        else:
+            self.screen.fill(BG_COLOR)
+            playfield_rect = pygame.Rect(SIDEBAR_WIDTH, 0, PLAYFIELD_WIDTH, WINDOW_HEIGHT)
+            pygame.draw.rect(self.screen, BG_COLOR, playfield_rect)
+            self.draw_rooms()
+            self.draw_walls_and_doors()
+
         self.draw_sidebar()
-
-        # Spielfeld-Hintergrund
-        playfield_rect = pygame.Rect(SIDEBAR_WIDTH, 0, PLAYFIELD_WIDTH, WINDOW_HEIGHT)
-        pygame.draw.rect(self.screen, BG_COLOR, playfield_rect)
-
-        self.draw_rooms()
-        self.draw_walls_and_doors()
 
         # Objekte
         for obj in self.interactive_objects:
@@ -2233,15 +2529,34 @@ class Game:
         self.draw_player_bars()
         self.draw_abfucken_bar()
 
-        draw_text(self.screen, "ESC: Zurück ins Menü", 16, (180, 180, 180), WINDOW_WIDTH - 10, WINDOW_HEIGHT - 8, "bottomright")
+        if self.pause_active:
+            overlay = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+            overlay.fill((0, 0, 0, 180))
+            self.screen.blit(overlay, (0, 0))
+
+            box = pygame.Rect(0, 0, 520, 180)
+            box.center = (SIDEBAR_WIDTH + (PLAYFIELD_WIDTH // 2), WINDOW_HEIGHT // 2)
+            pygame.draw.rect(self.screen, (30, 30, 40), box, border_radius=12)
+            pygame.draw.rect(self.screen, (200, 200, 220), box, 2, border_radius=12)
+
+            draw_text(self.screen, "Spiel pausiert", 32, TEXT_COLOR,
+                      box.centerx, box.top + 36, "center")
+            draw_text(self.screen, "ENTER oder ESC = Weiter spielen", 22, (220, 220, 220),
+                      box.centerx, box.centery - 4, "center")
+            draw_text(self.screen, "BACKSPACE = Zurück ins Hauptmenü", 20, (200, 200, 200),
+                      box.centerx, box.centery + 36, "center")
+
+        draw_text(self.screen, "ESC: Pause", 16, (180, 180, 180), WINDOW_WIDTH - 10, WINDOW_HEIGHT - 8, "bottomright")
     # --------------
     # GAME OVER
     # --------------
     def end_game(self):
+        self._finalize_pause_timing()
+        self.pause_active = False
         if self.end_time is None:
             self.end_time = time.time()
 
-            duration = self.end_time - self.start_time
+            duration = self.get_active_game_duration()
             timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
 
             entry = {
@@ -2258,7 +2573,16 @@ class Game:
             save_scoreboard(scores)
             self.scoreboard_data = scores
 
+        self.stop_all_game_audio()
+        self.play_sfx("game_over")
         self.game_state = STATE_GAME_OVER
+
+    def get_active_game_duration(self):
+        if self.start_time is None:
+            return 0.0
+        end_time = self.end_time if self.end_time is not None else time.time()
+        duration = end_time - self.start_time - self.pause_total_duration
+        return max(0.0, duration)
 
     def handle_game_over_events(self):
         for event in pygame.event.get():
@@ -2271,12 +2595,9 @@ class Game:
         self.screen.fill(BG_COLOR)
         draw_text(self.screen, "Wohnung aufgeräumt!", 38, TEXT_COLOR, WINDOW_WIDTH // 2, 80, "center")
 
-        if self.end_time and self.start_time:
-            duration = self.end_time - self.start_time
-        else:
-            duration = 0.0
+        duration = self.get_active_game_duration()
 
-        draw_text(self.screen, f"Philipp gewinnt wie immer.", 26, PHILIPP_COLOR, WINDOW_WIDTH // 2, 130, "center")
+        draw_text(self.screen, f"Philipp braucht jetzt erstmal Pause...", 26, PHILIPP_COLOR, WINDOW_WIDTH // 2, 130, "center")
 
         y = 190
         draw_text(self.screen, f"Dauer der Unordnung: {duration:.1f} Sekunden", 24, TEXT_COLOR, WINDOW_WIDTH // 2, y, "center")
@@ -2376,6 +2697,161 @@ class Game:
             except Exception as e:
                 print(f"[ERROR] Fehler beim Laden des Speed-Up-Icons: {e} (Pfad: {speedup_path})")
 
+    def init_audio_system(self):
+        self.audio_available = False
+        self.sfx = {}
+        self.music_paths = {}
+        self.music_state = "stopped"
+        self.music_paused = False
+        self.abfucken_channel = None
+        self.abfucken_loop_paused = False
+        self.audio_dir = os.path.join(ASSET_DIR, AUDIO_SUBDIR)
+
+        try:
+            if pygame.mixer.get_init() is None:
+                pygame.mixer.init()
+            pygame.mixer.set_num_channels(24)
+            self.audio_available = True
+        except pygame.error as e:
+            print(f"[WARN] Audio konnte nicht initialisiert werden: {e}")
+            return
+
+        self.load_audio_assets()
+
+    def load_audio_assets(self):
+        if not self.audio_available:
+            return
+
+        main_path = os.path.join(self.audio_dir, MAIN_MUSIC_FILE)
+        if os.path.exists(main_path):
+            self.music_paths["main"] = main_path
+        else:
+            print(f"[INFO] Game-Loop-Musik nicht gefunden: {main_path}")
+
+        self.sfx = {}
+        for key, filename in SFX_FILES.items():
+            path = os.path.join(self.audio_dir, filename)
+            if not os.path.exists(path):
+                print(f"[INFO] Audio-Datei fehlt für '{key}': {path}")
+                continue
+            try:
+                self.sfx[key] = pygame.mixer.Sound(path)
+            except pygame.error as e:
+                print(f"[WARN] Konnte Sound '{key}' nicht laden: {e}")
+
+    def play_main_music(self):
+        if not self.audio_available:
+            return
+        path = self.music_paths.get("main")
+        if not path or not os.path.exists(path):
+            return
+        if self.music_state == "main" and not self.music_paused:
+            return
+        try:
+            pygame.mixer.music.load(path)
+            pygame.mixer.music.play(-1)
+            self.music_state = "main"
+            self.music_paused = False
+        except pygame.error as e:
+            print(f"[WARN] Musik konnte nicht abgespielt werden: {e}")
+
+    def stop_music(self):
+        if not self.audio_available:
+            return
+        pygame.mixer.music.stop()
+        self.music_state = "stopped"
+        self.music_paused = False
+
+    def pause_music(self):
+        if not self.audio_available:
+            return
+        if self.music_state == "stopped" or self.music_paused:
+            return
+        pygame.mixer.music.pause()
+        self.music_paused = True
+
+    def resume_music(self):
+        if not self.audio_available:
+            return
+        if not self.music_paused:
+            return
+        pygame.mixer.music.unpause()
+        self.music_paused = False
+
+    def play_sfx(self, key):
+        if not self.audio_available:
+            return
+        sound = self.sfx.get(key)
+        if sound is None:
+            return
+        sound.play()
+
+    def start_abfucken_loop(self):
+        if not self.audio_available:
+            return
+        loop_sound = self.sfx.get("abfucken_loop")
+        if loop_sound is None:
+            return
+        if self.abfucken_channel and self.abfucken_channel.get_busy():
+            return
+        self.pause_music()
+        channel = loop_sound.play(loops=-1)
+        if channel:
+            self.abfucken_channel = channel
+            self.abfucken_loop_paused = False
+
+    def stop_abfucken_loop(self):
+        if self.abfucken_channel:
+            self.abfucken_channel.stop()
+            self.abfucken_channel = None
+        self.abfucken_loop_paused = False
+
+    def pause_abfucken_loop(self):
+        if self.abfucken_channel and self.abfucken_channel.get_busy():
+            self.abfucken_channel.pause()
+            self.abfucken_loop_paused = True
+
+    def resume_abfucken_loop(self):
+        if self.abfucken_channel and self.abfucken_loop_paused:
+            self.abfucken_channel.unpause()
+        self.abfucken_loop_paused = False
+
+    def stop_all_game_audio(self):
+        self.stop_abfucken_loop()
+        self.stop_music()
+
+    def enter_pause(self):
+        if self.pause_active:
+            return
+        self.pause_active = True
+        self.pause_timestamp = time.time()
+        self.pause_music()
+        self.pause_abfucken_loop()
+
+    def resume_from_pause(self):
+        if not self.pause_active:
+            return
+        self._finalize_pause_timing()
+        self.pause_active = False
+        if self.abfucken_active and self.abfucken_channel:
+            self.resume_abfucken_loop()
+        else:
+            self.resume_music()
+
+    def _finalize_pause_timing(self):
+        if self.pause_timestamp is None:
+            return
+        resume_time = time.time()
+        paused_duration = max(0.0, resume_time - self.pause_timestamp)
+        self.pause_total_duration += paused_duration
+        self.pause_timestamp = None
+
+        if self.last_time_update is not None:
+            self.last_time_update += paused_duration
+
+        if self.next_speedup_spawn_time is not None:
+            self.next_speedup_spawn_time += paused_duration
+
     def handle_special_input_key(self, key):
         # Nina: WASD -> Pfeilrichtungen
         if self.player_nina and self.player_nina.special_active:
@@ -2392,14 +2868,19 @@ class Game:
             if direction is not None:
                 finished = self.player_nina.process_special_input(direction)
                 if finished:
+                    sfx_key = None
                     if self.player_nina.special_type == "chillen":
                         self.player_nina.bar1_value = 0.0
                         self.player_nina.bar1_full_announced = False
+                        sfx_key = "special_chillen"
                     elif self.player_nina.special_type == "instagram":
                         self.player_nina.bar2_value = 0.0
                         self.player_nina.bar2_full_announced = False
+                        sfx_key = "special_instagram"
                     self.player_nina.trigger_special_phrase(self.player_nina.special_type)
                     self.player_nina.cancel_special_action()
+                    if sfx_key:
+                        self.play_sfx(sfx_key)
 
 
         # Philipp: Pfeiltasten -> Pfeilrichtungen
@@ -2417,14 +2898,19 @@ class Game:
             if direction is not None:
                 finished = self.player_philipp.process_special_input(direction)
                 if finished:
+                    sfx_key = None
                     if self.player_philipp.special_type == "programmieren":
                         self.player_philipp.bar1_value = 0.0
                         self.player_philipp.bar1_full_announced = False
+                        sfx_key = "special_programmieren"
                     elif self.player_philipp.special_type == "essen":
                         self.player_philipp.bar2_value = 0.0
                         self.player_philipp.bar2_full_announced = False
+                        sfx_key = "special_essen"
                     self.player_philipp.trigger_special_phrase(self.player_philipp.special_type)
                     self.player_philipp.cancel_special_action()
+                    if sfx_key:
+                        self.play_sfx(sfx_key)
 
     def handle_settings_events(self):
         for event in pygame.event.get():
@@ -2683,6 +3169,8 @@ class Game:
         self.abfucken_video_time = 0.0
         self.abfucken_video_frame_index = 0
 
+        self.start_abfucken_loop()
+
     def finish_abfucken(self):
         self.abfucken_active = False
         self.abfucken_time_remaining = 0.0
@@ -2711,6 +3199,10 @@ class Game:
             winner.trigger_abfucken_win()
             loser.trigger_abfucken_lose()
             loser.stun_remaining = ABFUCKEN_STUN_DURATION
+
+        self.stop_abfucken_loop()
+        if not self.pause_active:
+            self.resume_music()
 
     def draw_abfucken_bar(self):
         # Bar im Zentrum überhalb des Spielfeldes
@@ -2843,9 +3335,9 @@ class Game:
                 self.abfucken_video_frame_index = 0
 
     def get_instructions_max_scroll(self):
-        total_height = len(INSTRUCTION_LINES) * INSTRUCTION_LINE_HEIGHT
+        _, total_height = self._build_instruction_layout()
         visible_height = WINDOW_HEIGHT - INSTRUCTIONS_BOTTOM_MARGIN - INSTRUCTIONS_START_Y
-        max_scroll = max(0, total_height - visible_height)
+        max_scroll = max(0.0, total_height - visible_height)
         return float(max_scroll)
 
     def scroll_instructions(self, delta):
